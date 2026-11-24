@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ghxdeps"
-version = "0.1.0"
+version = "0.2.0"
 description = "Headless dependency manifest for Grasshopper .ghx definitions (plug-ins, components, file paths)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,5 +28,9 @@ ghx-wires = "ghxdeps.canvas:wires_cli"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+ghxdeps = ["bundled.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["network: opt-in live test against the public Yak server (deselected unless GHXDEPS_LIVE_YAK=1)"]

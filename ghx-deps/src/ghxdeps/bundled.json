@@ -1,0 +1,13 @@
+{
+  "_comment": "Libraries that ship with Rhino and are never looked up on Yak (reported as status 'bundled'). Facts only: names and Ids as recorded in .ghx GHALibraries lists, each with a source.",
+  "libraries": [
+    {"names": ["Grasshopper"], "ids": [],
+     "source": "Grasshopper is included with Rhino 6 and later: https://www.rhino3d.com/6/new/grasshopper/"},
+    {"names": ["GhPython"], "ids": [],
+     "source": "GhPython ships with Grasshopper since Rhino 7: https://developer.rhino3d.com/guides/rhinopython/"},
+    {"names": ["RhinoCodePluginGH"], "ids": ["066d0a87-236f-4eae-a0f4-9e42f5327962"],
+     "source": "Rhino 8 script editor components (RhinoCode): https://www.rhino3d.com/8/new/"},
+    {"names": ["Kangaroo2 Components"], "ids": [],
+     "source": "Kangaroo 2 ships with Rhino 7 and later: https://www.rhino3d.com/7/new/"}
+  ]
+}

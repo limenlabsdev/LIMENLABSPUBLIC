@@ -1,0 +1,192 @@
+"""Minimal read-only client for the public Yak package server.
+
+Used only when ``ghx-deps --yak`` is given. Two endpoints are read:
+
+* ``GET /search?q=guid:<plug-in id>``: packages whose manifest declares that
+  plug-in Id (``yak build`` writes ``guid:<id>`` keywords).
+* ``GET /versions/<package>``: every published version with its
+  distributions (``rhino_version`` such as ``rh9_0``, and ``platform``).
+
+The Yak HTTP API is not documented, so every response is checked against the
+shape this module expects; anything else raises :class:`YakLookupError`
+rather than being guessed at. All HTTP goes through an injectable ``opener``
+so tests never touch the network. Nothing is sent except the URL itself (the
+plug-in Id or package name) and a User-Agent; no token is read or sent.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+from . import __version__
+
+DEFAULT_SOURCE = "https://yak.rhino3d.com"
+USER_AGENT = f"ghx-deps/{__version__} (+https://github.com/limenlabsdev/LIMENLABSPUBLIC)"
+GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+# opener(url, headers, timeout) -> (HTTP status, body bytes). May raise OSError/TimeoutError.
+Opener = Callable[[str, dict, float], tuple]
+
+
+class YakLookupError(Exception):
+    """A lookup could not be completed (network, server error, bad response, offline miss)."""
+
+
+def urllib_opener(url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (https source by default)
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read() if exc.fp else b""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class YakClient:
+    """Cached, rate-limited, retrying reads from one Yak server.
+
+    Each URL is fetched at most once per client (i.e. per run). With
+    ``cache_dir``, successful responses are stored on disk as JSON with the
+    request URL and ``fetched_at`` (UTC) and reused until ``max_age_hours``.
+    With ``offline``, only the cache is read and a miss is a lookup failure.
+    Failures are never cached.
+    """
+
+    TRIES = 3
+    BACKOFF = (1.0, 2.0)
+    MIN_INTERVAL = 0.25  # at most 4 requests per second
+
+    def __init__(self, source: str = DEFAULT_SOURCE, cache_dir: str | Path | None = None,
+                 max_age_hours: float = 24, offline: bool = False, opener: Opener | None = None,
+                 timeout: float = 15.0):
+        self.source = source.rstrip("/")
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.max_age = timedelta(hours=max_age_hours)
+        self.offline = offline
+        self.opener = opener or urllib_opener
+        self.timeout = timeout
+        self._memo: dict[str, object] = {}
+        self._last_request = 0.0
+        self.requests = 0
+
+    # ---- public lookups ---------------------------------------------------------
+    def search_guid(self, plugin_id: str) -> list[str]:
+        """Names of packages declaring ``guid:<plugin_id>``. Raises ValueError for a non-GUID."""
+        if not GUID_RE.match(plugin_id or ""):
+            raise ValueError(f"not a GUID: {plugin_id!r}")
+        url = f"{self.source}/search?q=" + urllib.parse.quote(f"guid:{plugin_id.lower()}", safe="")
+        data = self._get(url, allow_404=False)
+        if not isinstance(data, list) or not all(isinstance(p, dict) and isinstance(p.get("name"), str)
+                                                 and p["name"] for p in data):
+            raise YakLookupError("unexpected response from /search (not a list of packages)")
+        names: list[str] = []
+        for p in data:
+            if p["name"] not in names:
+                names.append(p["name"])
+        return names
+
+    def versions(self, package: str) -> list[dict] | None:
+        """All versions of ``package``, or None if the server has no such package."""
+        url = f"{self.source}/versions/" + urllib.parse.quote(package, safe="")
+        data = self._get(url, allow_404=True)
+        if data is None or data == []:
+            return None
+        if not isinstance(data, list):
+            raise YakLookupError(f"unexpected response from /versions/{package} (not a list)")
+        for v in data:
+            ok = (isinstance(v, dict) and isinstance(v.get("version"), str)
+                  and isinstance(v.get("distributions"), list)
+                  and all(isinstance(d, dict) and isinstance(d.get("rhino_version"), str)
+                          and isinstance(d.get("platform"), str) for d in v["distributions"]))
+            if not ok:
+                raise YakLookupError(f"unexpected response from /versions/{package} (version entry shape)")
+        return data
+
+    def package_url(self, package: str) -> str:
+        return f"{self.source}/packages/" + urllib.parse.quote(package, safe="")
+
+    # ---- transport ------------------------------------------------------------------
+    def _cache_path(self, url: str) -> Path | None:
+        if not self.cache_dir:
+            return None
+        return self.cache_dir / (hashlib.sha256(url.encode("utf-8")).hexdigest()[:32] + ".json")
+
+    def _read_cache(self, url: str):
+        path = self._cache_path(url)
+        if path is None or not path.is_file():
+            return False, None
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            fetched = datetime.strptime(doc["fetched_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            if doc.get("url") != url:
+                return False, None
+        except (OSError, ValueError, KeyError, TypeError):
+            return False, None
+        if not self.offline and _utcnow() - fetched >= self.max_age:
+            return False, None
+        return True, doc.get("data")
+
+    def _write_cache(self, url: str, data) -> None:
+        path = self._cache_path(url)
+        if path is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        doc = {"url": url, "fetched_at": _utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "data": data}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _get(self, url: str, allow_404: bool):
+        if url in self._memo:
+            return self._memo[url]
+        hit, data = self._read_cache(url)
+        if hit:
+            self._memo[url] = data
+            return data
+        if self.offline:
+            raise YakLookupError("not in the cache (offline mode)")
+        data = self._fetch(url, allow_404)
+        self._write_cache(url, data)
+        self._memo[url] = data
+        return data
+
+    def _fetch(self, url: str, allow_404: bool):
+        last = "no attempt"
+        for attempt in range(self.TRIES):
+            if attempt:
+                time.sleep(self.BACKOFF[min(attempt - 1, len(self.BACKOFF) - 1)])
+            wait = self.MIN_INTERVAL - (time.monotonic() - self._last_request)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_request = time.monotonic()
+            self.requests += 1
+            try:
+                status, body = self.opener(url, {"User-Agent": USER_AGENT, "Accept": "application/json"},
+                                           self.timeout)
+            except (TimeoutError, ConnectionError, urllib.error.URLError, OSError) as exc:
+                last = f"network error ({getattr(exc, 'reason', exc)})"
+                continue
+            if status == 404 and allow_404:
+                return None
+            if 500 <= status < 600:
+                last = f"server error (HTTP {status})"
+                continue
+            if status != 200:
+                raise YakLookupError(f"unexpected HTTP {status} from {url}")
+            try:
+                return json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                raise YakLookupError(f"response from {url} is not JSON") from None
+        raise YakLookupError(f"{last} after {self.TRIES} tries")

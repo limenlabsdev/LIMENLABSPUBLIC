@@ -1,15 +1,20 @@
-"""ghx-deps PATH... [--format md|json] [--allow NAME] [--allowlist FILE]"""
+"""ghx-deps PATH... [--format md|json] [--allow NAME] [--allowlist FILE] [--yak] [--installed FILE] [--fail-on ...]"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
 from . import TOOL_NAME, __version__
-from .manifest import GhxError, Manifest, discover, read_manifest
+from .manifest import GhxError, Library, Manifest, discover, read_manifest
+from .readiness import NOTE, assembly_name, is_bundled, resolve, result_record
+from .yak import DEFAULT_SOURCE, YakClient, urllib_opener
 
 DASH = "\u2014"
 
@@ -18,28 +23,178 @@ examples:
   {TOOL_NAME} facade.ghx
   {TOOL_NAME} definitions/ --format json --output deps.json
   {TOOL_NAME} definitions/ --allowlist office-plugins.txt     (CI gate)
+  {TOOL_NAME} definitions/ --yak                              (Rhino 9 builds on Yak; uses the network)
+  {TOOL_NAME} facade.ghx --installed my-plugins.txt --fail-on missing   (offline pre-open check)
+
+--yak sends each plug-in's Id and name to the Yak server. Statuses describe
+published builds, not tested compatibility.
 
 exit codes:
-  0  all files read; no library outside the allowlist (or no allowlist given)
-  1  all files read; a definition needs a library that is not on the allowlist
-  2  a file could not be read (including binary .gh files), or bad arguments
+  0  all files read; no --fail-on condition hit (an allowlist implies --fail-on not-allowed)
+  1  all files read; a --fail-on condition hit (e.g. a library not on the allowlist)
+  2  a file could not be read (including binary .gh files), bad arguments, or a
+     Yak lookup failed for a library that a --fail-on condition depends on
 """
+FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
+
+
+def _read_name_list(path: str, what: str) -> list[str]:
+    """One library name or Id per line; '#' starts a comment."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise GhxError(f"{what} '{path}' could not be read ({exc.strerror}).") from None
+    names = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            names.append(line)
+    return names
 
 
 def _load_allow(args) -> set[str] | None:
     names = list(args.allow or [])
     if args.allowlist:
-        try:
-            text = Path(args.allowlist).read_text(encoding="utf-8")
-        except OSError as exc:
-            raise GhxError(f"Allowlist '{args.allowlist}' could not be read ({exc.strerror}).") from None
-        for line in text.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if line:
-                names.append(line)
+        names += _read_name_list(args.allowlist, "Allowlist")
     if not names and not args.allowlist:
         return None
     return {n.lower() for n in names}
+
+
+def _make_opener():
+    """The HTTP opener for --yak (tests replace this)."""
+    return urllib_opener
+
+
+def _check_args(args) -> set[str]:
+    """Validate the readiness flags; return the --fail-on set. Raises GhxError (exit 2)."""
+    fail_on = set()
+    for cond in args.fail_on or []:
+        m = FAIL_ON_RE.match(cond)
+        if not m:
+            raise GhxError(f"Unknown --fail-on condition '{cond}'. Use not-allowed, missing, not-found "
+                           f"or no-rh{args.target_rhino}-build.")
+        if m.group(2) and int(m.group(2)) != args.target_rhino:
+            raise GhxError(f"--fail-on {cond} does not match --target-rhino {args.target_rhino}.")
+        fail_on.add("no-build" if m.group(2) else cond)
+    if "missing" in fail_on and not args.installed:
+        raise GhxError("--fail-on missing needs --installed FILE.")
+    if fail_on & {"not-found", "no-build"} and not args.yak:
+        raise GhxError("--fail-on not-found / no-rhN-build need --yak.")
+    yak_only = [f for f, v in (("--yak-offline", args.yak_offline), ("--yak-cache", args.yak_cache),
+                               ("--yak-prerelease", args.yak_prerelease), ("--platform", args.platform),
+                               ("--yak-source", args.yak_source)) if v]
+    if yak_only and not args.yak:
+        raise GhxError(f"{', '.join(yak_only)} need --yak.")
+    if args.yak_offline and not args.yak_cache:
+        raise GhxError("--yak-offline needs --yak-cache DIR.")
+    if args.target_rhino < 1:
+        raise GhxError("--target-rhino must be a positive Rhino major version.")
+    return fail_on
+
+
+def _readiness(results, args) -> dict:
+    """De-duplicated libraries across files, with Yak and/or installed status."""
+    seen: dict[tuple[str, str], tuple[Library, list[str]]] = {}
+    for m in results:
+        for lib in m.libraries:
+            key = (lib.id.lower(), lib.name)
+            seen.setdefault(key, (lib, []))[1].append(m.path)
+    installed = None
+    if args.installed:
+        installed = {n.lower() for n in _read_name_list(args.installed, "Installed list")}
+    client = None
+    if args.yak:
+        client = YakClient(source=args.yak_source or DEFAULT_SOURCE, cache_dir=args.yak_cache,
+                           max_age_hours=args.yak_max_age, offline=args.yak_offline, opener=_make_opener())
+    libs = []
+    for (_, _), (lib, used_by) in sorted(seen.items(), key=lambda kv: (kv[0][1].lower(), kv[0][0])):
+        if client is not None:
+            rec = resolve(lib, client, target=args.target_rhino, prerelease=args.yak_prerelease,
+                          platform=args.platform)
+        else:
+            rec = result_record(lib, status="bundled" if is_bundled(lib) else None)
+        rec["installed"] = None
+        if installed is not None:
+            rec["installed"] = rec["status"] == "bundled" or bool(
+                {lib.name.lower(), lib.id.lower(), assembly_name(lib).lower()} - {""} & installed)
+        rec["used_by"] = sorted(set(used_by))
+        libs.append(rec)
+    return {
+        "target_rhino": args.target_rhino,
+        "source": (args.yak_source or DEFAULT_SOURCE) if args.yak else None,
+        "queried_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if args.yak else None,
+        "offline": bool(args.yak_offline),
+        "yak": bool(args.yak),
+        "note": NOTE.format(n=args.target_rhino),
+        "libraries": libs,
+    }
+
+
+def _readiness_md(rd) -> list[str]:
+    n = rd["target_rhino"]
+    counts = Counter(r["status"] for r in rd["libraries"] if r["status"])
+    L = [f"## Readiness (Rhino {n})", "", rd["note"], ""]
+    if rd["yak"]:
+        L += [f"Yak source: {rd['source']}. " + ("Offline: answers come from the local cache only; nothing was sent."
+              if rd["offline"] else "--yak sends each plug-in's Id and name to this server; file paths and "
+              "definition contents are not sent."), ""]
+        L += ["Statuses: " + (", ".join(f"{c} {s}" for s, c in sorted(counts.items())) or "none") + ".", ""]
+    missing = [r for r in rd["libraries"] if r["installed"] is False]
+    if any(r["installed"] is not None for r in rd["libraries"]):
+        L += [(f"Not in the installed list: {', '.join(r['name'] or r['assembly'] or r['id'] for r in missing)}."
+               if missing else "Every library is in the installed list or ships with Rhino."), ""]
+    L += [f"| Library | Id | Yak package | Match | Status | Rhino {n} build | Platforms | Installed | Used by |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for r in rd["libraries"]:
+        b = r["target_build"] or {}
+        plat = ", ".join(b.get("platforms", [])) or DASH
+        if "platform_covered" in b:
+            plat += " (requested platform covered)" if b["platform_covered"] else " (requested platform not covered)"
+        build = (f"{b['version']} ({', '.join(b['rhino_versions'])}{', pre-release' if b['prerelease'] else ''})"
+                 if b else DASH)
+        status = r["status"] or DASH
+        if r["error"]:
+            status += f": {r['error']}"
+        inst = DASH if r["installed"] is None else ("yes" if r["installed"] else "**no**")
+        L.append(f"| {r['name'] or r['assembly'] or '(no name)'} | {r['id']} | {', '.join(r['packages']) or DASH} | "
+                 f"{r['match'] or DASH} | {status} | {build} | {plat} | {inst} | {len(r['used_by'])} file(s) |")
+    L.append("")
+    return L
+
+
+def _readiness_line(m: Manifest, rd) -> list[str]:
+    by_path = [r for r in rd["libraries"] if m.path in r["used_by"]]
+    if not by_path:
+        return []
+    parts = []
+    for r in by_path:
+        bits = [r["status"]] if r["status"] else []
+        if r["installed"] is not None:
+            bits.append("installed" if r["installed"] else "not installed")
+        parts.append(f"{r['name'] or r['assembly'] or r['id']} {' / '.join(bits) or DASH}")
+    return [f"Readiness (Rhino {rd['target_rhino']}): " + "; ".join(parts) + ".", ""]
+
+
+def _exit_for(results, allow, rd, fail_on) -> int:
+    hit = False
+    if allow is not None and any(_not_allowed(m, allow) for m in results):
+        hit = True
+    if rd is None:
+        return 1 if hit else 0
+    libs = rd["libraries"]
+    if "missing" in fail_on and any(r["installed"] is False for r in libs):
+        hit = True
+    target_ok = {f"rh{rd['target_rhino']}_build", "bundled"}
+    for cond, bad in (("no-build", lambda r: r["status"] not in target_ok),
+                      ("not-found", lambda r: r["status"] == "not_found")):
+        if cond not in fail_on:
+            continue
+        if any(r["status"] == "lookup_failed" for r in libs):
+            return 2  # the check could not be completed; it must not pass silently
+        if any(bad(r) for r in libs):
+            hit = True
+    return 1 if hit else 0
 
 
 def _not_allowed(m: Manifest, allow: set[str] | None):
@@ -48,7 +203,7 @@ def _not_allowed(m: Manifest, allow: set[str] | None):
     return [lib for lib in m.libraries if lib.name.lower() not in allow and lib.id.lower() not in allow]
 
 
-def _md(results, errors, allow) -> str:
+def _md(results, errors, allow, rd=None) -> str:
     libs_all: dict[tuple[str, str], set[str]] = {}
     for m in results:
         for lib in m.libraries:
@@ -62,6 +217,8 @@ def _md(results, errors, allow) -> str:
         for (name, ver), files in sorted(libs_all.items(), key=lambda kv: (kv[0][0].lower(), kv[0][1])):
             L.append(f"| {name or '(no name)'} | {ver or DASH} | {len(files)} file(s) |")
         L.append("")
+    if rd is not None:
+        L += _readiness_md(rd)
     for m in results:
         L += [f"## {m.path}", "",
               f"Saved with Grasshopper {m.grasshopper_version or 'unknown'}. "
@@ -73,6 +230,8 @@ def _md(results, errors, allow) -> str:
         else:
             L.append("No plug-in libraries recorded.")
         L.append("")
+        if rd is not None:
+            L += _readiness_line(m, rd)
         bad = _not_allowed(m, allow)
         if bad:
             L += ["Not on the allowlist: " + ", ".join(sorted(b.name for b in bad)) + ".", ""]
@@ -88,9 +247,12 @@ def _md(results, errors, allow) -> str:
     return "\n".join(L)
 
 
-def _json(results, errors, allow) -> str:
-    doc = {
-        "tool": TOOL_NAME, "tool_version": __version__,
+def _json(results, errors, allow, rd=None) -> str:
+    doc = {"tool": TOOL_NAME, "tool_version": __version__}
+    if rd is not None:
+        doc["schema_version"] = "1.1"
+        doc["readiness"] = rd
+    doc.update({
         "files": [{
             "path": m.path, "grasshopper_version": m.grasshopper_version, "archive_version": m.archive_version,
             "libraries": [lib.to_dict() for lib in m.libraries],
@@ -103,7 +265,7 @@ def _json(results, errors, allow) -> str:
             "file_references": m.file_references,
         } for m in results],
         "errors": [{"path": p, "message": msg} for p, msg in errors],
-    }
+    })
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -115,6 +277,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--output", metavar="FILE")
     ap.add_argument("--allow", action="append", metavar="NAME_OR_ID", help="allowed library name or Id (repeatable)")
     ap.add_argument("--allowlist", metavar="FILE", help="text file, one allowed library name or Id per line")
+    rg = ap.add_argument_group("readiness (opt-in)")
+    rg.add_argument("--yak", action="store_true",
+                    help="look up each plug-in's published builds on the Yak package server (network)")
+    rg.add_argument("--target-rhino", type=int, default=9, metavar="N", help="Rhino major to report on (default 9)")
+    rg.add_argument("--platform", choices=("win", "mac"), help="also say whether this platform has an rhN build")
+    rg.add_argument("--yak-prerelease", action="store_true", help="count pre-release versions as builds")
+    rg.add_argument("--yak-cache", metavar="DIR", help="store Yak responses here and reuse them")
+    rg.add_argument("--yak-max-age", type=float, default=24, metavar="HOURS", help="cache lifetime (default 24)")
+    rg.add_argument("--yak-offline", action="store_true", help="read the cache only; misses are lookup_failed")
+    rg.add_argument("--yak-source", metavar="URL", help=f"Yak server (default {DEFAULT_SOURCE})")
+    rg.add_argument("--installed", metavar="FILE",
+                    help="installed plug-ins, one name or Id per line (offline pre-open check)")
+    rg.add_argument("--fail-on", action="append", metavar="COND",
+                    help="exit 1 on: not-allowed, missing, not-found, no-rhN-build (repeatable)")
     ap.add_argument("--version", action="version", version=f"{TOOL_NAME} {__version__}")
     try:
         args = ap.parse_args(argv)
@@ -122,6 +298,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if exc.code == 0 else 2
     try:
         allow = _load_allow(args)
+        fail_on = _check_args(args)
+        if args.installed:
+            _read_name_list(args.installed, "Installed list")  # fail early, before any lookup
     except GhxError as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
@@ -137,14 +316,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             errors.append((str(f), str(exc)))
     for f in gh:
         errors.append((str(f), "binary .gh is not supported; save it as .ghx in Grasshopper."))
-    text = _json(results, errors, allow) if args.format == "json" else _md(results, errors, allow)
+    rd = _readiness(results, args) if (args.yak or args.installed) else None
+    text = _json(results, errors, allow, rd) if args.format == "json" else _md(results, errors, allow, rd)
     if args.output:
         Path(args.output).write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
     if errors:
         return 2
-    return 1 if any(_not_allowed(m, allow) for m in results) else 0
+    return _exit_for(results, allow, rd, fail_on)
 
 
 def entry() -> None:  # pragma: no cover

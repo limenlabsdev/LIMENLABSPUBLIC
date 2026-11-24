@@ -1,6 +1,6 @@
 # ghx-deps
 
-> **v0.1.0, alpha.** Part of [LIMEN Labs Public](https://github.com/ferall0gic/LIMENLABSPUBLIC). The test suite uses synthetic files. On Windows, the dependency comparison was also checked against the original and fixed [Simple Tent definitions](https://github.com/jhorikawa/GrasshopperHowtos/tree/162e1ce72a5587dc797ae9cc8a721eae6401fab2/0096%20Simple%20Tent), [Speckle sample](https://github.com/specklesystems/GrasshopperAsyncComponent/blob/6a379d9d4f3e13f99347d9af994f63a4295cc4cf/SampleGhFile.ghx), and [McNeel component-data definition](https://github.com/mcneel/rhino.inside-revit/blob/d61a17e79608be620d7d1f5b41059ffe058eafd7/docs/update_components_data.ghx).
+> **v0.2.0, alpha.** Part of [LIMEN Labs Public](https://github.com/ferall0gic/LIMENLABSPUBLIC). The test suite uses synthetic files. On Windows, the dependency comparison was also checked against the original and fixed [Simple Tent definitions](https://github.com/jhorikawa/GrasshopperHowtos/tree/162e1ce72a5587dc797ae9cc8a721eae6401fab2/0096%20Simple%20Tent), [Speckle sample](https://github.com/specklesystems/GrasshopperAsyncComponent/blob/6a379d9d4f3e13f99347d9af994f63a4295cc4cf/SampleGhFile.ghx), and [McNeel component-data definition](https://github.com/mcneel/rhino.inside-revit/blob/d61a17e79608be620d7d1f5b41059ffe058eafd7/docs/update_components_data.ghx).
 
 `ghx-deps` reads Grasshopper `.ghx` definitions without Rhino and lists what each one needs: the plug-in libraries recorded in the file (name, version, author, Id), the components it uses (by name and type GUID), any script components, clusters, and absolute file paths baked into the definition. Point it at one file or a whole project folder. It prints Markdown or JSON. With an **allowlist** it becomes a CI gate that fails when a definition needs a plug-in your office hasn't approved.
 
@@ -29,6 +29,47 @@ An allowlist is a text file with one library name or library Id per line. `#` st
 | 0 | All files read; nothing outside the allowlist (or no allowlist given) |
 | 1 | All files read; a definition needs a library that is not on the allowlist |
 | 2 | A file could not be read (including binary `.gh`), or bad arguments |
+
+## Rhino 9 readiness and pre-open check (optional)
+
+```text
+ghx-deps definitions/ --yak                                   # which plug-ins publish a Rhino 9 build on Yak
+ghx-deps definitions/ --yak --fail-on no-rh9-build            # CI: fail unless every plug-in has one
+ghx-deps facade.ghx --installed my-plugins.txt --fail-on missing   # offline: are the plug-ins installed?
+ghx-deps definitions/ --yak --yak-cache .yak-cache            # cache answers (24 h by default)
+ghx-deps definitions/ --yak --yak-cache .yak-cache --yak-offline   # CI with a restored cache, no network
+```
+
+**Published builds, not tested compatibility.** `--yak` reports what each plug-in's package *publishes* on the [Yak package server](https://yak.rhino3d.com). A package may load in Rhino 9 without an rh9 build, and an rh9 build may still fail. The report never says "compatible".
+
+**Privacy:** `--yak` is the only option that uses the network. It sends each plug-in's Id and name (and nothing else from your files) to the Yak server in the request URL. No account or token is used. Without `--yak`, nothing leaves your machine.
+
+How a plug-in is matched to a package, first hit wins and nothing is guessed:
+
+1. **id**: a package whose manifest declares the plug-in's Id (`yak build` records it).
+2. **name**: a package whose name is exactly the library name, or the assembly name (lower confidence).
+3. Otherwise **not_found**, which means "not found on Yak", not "not ready". Many plug-ins are distributed elsewhere.
+
+| Status | Meaning |
+|---|---|
+| `rh9_build` | A stable version publishes an `rh9_*` distribution (version, Rhino tag and platforms are shown) |
+| `rh9_prerelease_only` | Only pre-release versions publish one (`--yak-prerelease` counts them) |
+| `any_only` | The newest stable version publishes only `any` distributions; not tested for Rhino 9 |
+| `older_only` | Only builds for older Rhino versions are published |
+| `ambiguous` | Several packages declare this Id; all are listed and none is picked |
+| `not_found` | No package found by Id or exact name |
+| `bundled` | Ships with Rhino (Grasshopper, GhPython, RhinoCodePluginGH, Kangaroo2 Components); not looked up |
+| `lookup_failed` | The server could not be reached or gave an unexpected answer after 3 tries |
+
+`--target-rhino 8` reports on another major. `--platform win|mac` says whether that platform has a build.
+
+**`--installed FILE`** uses the allowlist format (one library name or Id per line, `#` comments, case-insensitive) and marks each library installed or not. Libraries that ship with Rhino count as installed. ghx-deps does not discover installed plug-ins itself; write the list by hand or with your own script. This is a cheap check an agent can run before opening a definition, so Grasshopper's missing-plug-in dialog doesn't block an unattended session. It needs `.ghx`; binary `.gh` is still not supported.
+
+**Exit codes stay as above.** New failures are opt-in with `--fail-on` (repeatable): `not-allowed` (implied by an allowlist), `missing` (needs `--installed`), `not-found`, `no-rh9-build` (any library whose status is not `rh9_build` or `bundled`). If a lookup fails for a condition you asked for, the exit code is 2: the check could not be completed, so it does not pass. Without `--fail-on`, `--yak` only reports and failures show in the report.
+
+JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, source, time, note, and one record per library with `status`, `match`, `packages`, `target_build`, `installed`, `used_by`, `error`) only when `--yak` or `--installed` is given. Without them the output is unchanged.
+
+The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. `--yak-source URL` points at another server.
 
 ## What it reads, and what it can't see
 
