@@ -6,6 +6,8 @@
 - `--installed FILE`: offline pre-open check of a definition's plug-ins against a list of installed ones.
 - `--fail-on not-allowed|missing|not-found|no-rhN-build`. Existing exit codes are unchanged. A lookup failure that affects a requested condition exits 2.
 - JSON: `schema_version` "1.1" and a `readiness` object, only when the new options are used.
+- Grasshopper 2 `.ghz` files: folder scans used to skip them silently; they are now listed as not read (exit 2) with a plain reason. The zip's entries are listed (nothing is extracted) and the report says whether `Requirements.root` is present and that it was not parsed. JSON error entries for them add a `container` object; other error entries are unchanged. A zip file named `.ghx` gets the same message instead of "not valid XML". The same reason appears in `ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires`.
+- `--yak`: a library with the null Id is never searched by Id; if its name is not a bundled one, the exact-name lookup still runs.
 
 ## 0.1.0 (2026-11-15)
 

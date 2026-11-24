@@ -440,3 +440,16 @@ def test_live_yak_drift_check(monkeypatch):
     c = YakClient()
     assert isinstance(c.search_guid("00000000-0000-4000-8000-000000000000"), list)
     assert c.versions("ghx-deps-test-no-such-package-0001") is None
+
+
+def test_null_id_non_bundled_name_skips_id_search_but_tries_exact_name():
+    # Null Id carries no identity, so the guid search is never sent (it would match an
+    # unrelated package). The library name is still real, so the exact-name step runs.
+    s = FakeServer(standard_routes())
+    r = resolve(lib("example-tools", NULL_ID), client(s), target=9)
+    assert (r["status"], r["match"], r["packages"]) == ("older_only", "name", ["example-tools"])
+    assert s.calls == [versions_url("example-tools")]
+    s = FakeServer(standard_routes())
+    r = resolve(lib("Gone", NULL_ID), client(s), target=9)
+    assert (r["status"], r["match"]) == ("not_found", None)
+    assert s.calls == [versions_url("Gone")]

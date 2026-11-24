@@ -8,6 +8,9 @@ Resolution order (first hit wins, never guessed):
 1. ``guid:<library Id>`` search  -> ``match = "id"`` (several packages -> ``ambiguous``)
 2. exact package name: library name, then assembly simple name -> ``match = "name"``
 3. otherwise ``not_found`` (meaning: not found on this Yak server)
+
+Bundled libraries make no request. A library with the null Id skips step 1 (the
+search would match an unrelated package) but still gets step 2 by name.
 """
 
 from __future__ import annotations

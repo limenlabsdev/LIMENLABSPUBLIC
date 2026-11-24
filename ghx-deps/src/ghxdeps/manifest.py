@@ -11,7 +11,10 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
+import zipfile
 from pathlib import Path
+
+from .container import describe_zip, ghz_message, is_zip
 
 SCRIPT_COMPONENT_NAMES = frozenset({
     "C# Script", "VB Script", "Python 3 Script", "IronPython 2 Script",
@@ -26,7 +29,15 @@ _ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/)")
 
 
 class GhxError(Exception):
-    """The file could not be read as a .ghx definition. Message is user-facing."""
+    """The file could not be read as a .ghx definition. Message is user-facing.
+
+    ``detail`` optionally carries machine-readable facts (e.g. the zip entries of a
+    ``.ghz``) for the JSON report.
+    """
+
+    def __init__(self, message: str, detail: dict | None = None):
+        super().__init__(message)
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -98,6 +109,8 @@ def read_definition(path: str | Path) -> tuple[ET.Element, ET.Element]:
         raise GhxError(
             f"'{p}' is a binary .gh file. ghx-deps reads .ghx (XML) only: in Grasshopper use "
             "File > Save As and choose .ghx, then run again.")
+    if p.suffix.lower() == ".ghz" or is_zip(p):
+        _reject_container(p)
     try:
         root = ET.parse(p).getroot()
     except FileNotFoundError:
@@ -113,6 +126,21 @@ def read_definition(path: str | Path) -> tuple[ET.Element, ET.Element]:
         raise GhxError(f"'{p}' has no Definition chunk; it is not a Grasshopper definition.")
 
     return root, definition
+
+
+def _reject_container(p: Path) -> None:
+    """Always raises GhxError: a .ghz / zip is recognised and described, never parsed."""
+    try:
+        info = describe_zip(p)
+    except FileNotFoundError:
+        raise GhxError(f"'{p}' does not exist. Check the path.") from None
+    except IsADirectoryError:
+        raise GhxError(f"'{p}' is a folder.") from None
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise GhxError(
+            f"'{p}' is named .ghz but is not a readable zip archive ({exc}). It may be truncated. "
+            "ghx-deps reads Grasshopper 1 .ghx only.") from None
+    raise GhxError(ghz_message(p, info), detail={"container": info})
 
 
 def read_manifest(path: str | Path) -> Manifest:
@@ -151,13 +179,17 @@ def read_manifest(path: str | Path) -> Manifest:
 
 
 def discover(paths) -> tuple[list[Path], list[Path]]:
-    """(ghx files, gh files) under the given files/folders, sorted."""
+    """(ghx files, gh files) under the given files/folders, sorted.
+
+    Folder scans also collect ``.ghz`` into the first list, so each one is reported
+    as not read (with the reason) instead of being skipped silently.
+    """
     ghx, gh = [], []
     for raw in paths:
         p = Path(raw)
         if p.is_dir():
             for f in sorted(p.rglob("*")):
-                if f.is_file() and f.suffix.lower() == ".ghx":
+                if f.is_file() and f.suffix.lower() in (".ghx", ".ghz"):
                     ghx.append(f)
                 elif f.is_file() and f.suffix.lower() == ".gh":
                     gh.append(f)

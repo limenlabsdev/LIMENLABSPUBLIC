@@ -32,7 +32,7 @@ published builds, not tested compatibility.
 exit codes:
   0  all files read; no --fail-on condition hit (an allowlist implies --fail-on not-allowed)
   1  all files read; a --fail-on condition hit (e.g. a library not on the allowlist)
-  2  a file could not be read (including binary .gh files), bad arguments, or a
+  2  a file could not be read (binary .gh, Grasshopper 2 .ghz), bad arguments, or a
      Yak lookup failed for a library that a --fail-on condition depends on
 """
 FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
@@ -242,7 +242,7 @@ def _md(results, errors, allow, rd=None) -> str:
             L += [f"Clusters: {m.clusters}. Plug-ins used only inside clusters may not be listed.", ""]
         if m.file_references:
             L += ["Absolute file paths found in the definition:", ""] + [f"- `{r}`" for r in m.file_references] + [""]
-    for path, msg in errors:
+    for path, msg, _detail in errors:
         L += [f"## {path}", "", f"Not read: {msg}", ""]
     return "\n".join(L)
 
@@ -264,7 +264,7 @@ def _json(results, errors, allow, rd=None) -> str:
             "clusters": m.clusters,
             "file_references": m.file_references,
         } for m in results],
-        "errors": [{"path": p, "message": msg} for p, msg in errors],
+        "errors": [{"path": p, "message": msg, **(detail or {})} for p, msg, detail in errors],
     })
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -313,9 +313,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             results.append(read_manifest(f))
         except GhxError as exc:
-            errors.append((str(f), str(exc)))
+            errors.append((str(f), str(exc), exc.detail))
     for f in gh:
-        errors.append((str(f), "binary .gh is not supported; save it as .ghx in Grasshopper."))
+        errors.append((str(f), "binary .gh is not supported; save it as .ghx in Grasshopper.", None))
     rd = _readiness(results, args) if (args.yak or args.installed) else None
     text = _json(results, errors, allow, rd) if args.format == "json" else _md(results, errors, allow, rd)
     if args.output:
