@@ -2,6 +2,7 @@
 
 ## Unreleased (on main; not released)
 
+- New commands: `3dm-layers` (objects per layer, including empty layers), `3dm-tags` (document and object user text), `3dm-duplicates` (objects with identical serialized geometry) and `3dm-views` (saved named views and their camera frames). Each reads one file and prints JSON.
 - rhino3dm 9.x readiness through the same `_rh.py` module as inspect3dm (layer visibility/lock, object IDs, bounding boxes, document text, missing-file reads). Pin stays `rhino3dm>=8,<9`.
 - Fixed: document user text was silently read as empty under rhino3dm 9.2 (the string table has no `len`/indexing there). Errors reading document text are no longer swallowed.
 - Archive provenance: the Markdown header shows each file's Rhino version (`Old: a.3dm (Rhino 8 file, archive version 80)`), and a `Note:` line appears when a file is newer than the installed rhino3dm. JSON gains `old_file` / `new_file` blocks, `notes`, and `schema_version` `"1.1"` (additive only). Notes never change the exit code. `--textconv` output is unchanged.

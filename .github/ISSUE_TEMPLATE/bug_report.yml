@@ -1,0 +1,56 @@
+name: Bug report
+description: A tool crashed, gave a wrong result, or printed a confusing message.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Attach a model only if you are allowed to share it. Never attach client or employer files you do not own. Security problems: see SECURITY.md instead of opening an issue.
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Tool
+      options: ["inspect3dm (3dm-inspect)", "3dm-diff", "3dm-layers, 3dm-tags or 3dm-duplicates", "ghx-deps", "ghx-deps-diff, ghx-groups, ghx-notes or ghx-wires"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `--version`
+      description: "Run it on the package command: 3dm-inspect, 3dm-diff or ghx-deps. The newer report commands have no --version option."
+      placeholder: "3dm-inspect 0.2.0, rhino3dm 8.35.0"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and Python version
+      placeholder: "Windows 11, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What it printed (and the exit code)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For example, what Rhino's Check command or Revit reported for the same file.
+    validations:
+      required: true
+  - type: input
+    id: rhino
+    attributes:
+      label: Rhino version that saved the file (if known)
+      placeholder: "Rhino 9 SR0"

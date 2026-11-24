@@ -1,6 +1,6 @@
 # ghx-deps
 
-> **v0.2.0, alpha.** Part of [LIMEN Labs Public](https://github.com/ferall0gic/LIMENLABSPUBLIC). The test suite uses synthetic files. On Windows, the dependency comparison was also checked against the original and fixed [Simple Tent definitions](https://github.com/jhorikawa/GrasshopperHowtos/tree/162e1ce72a5587dc797ae9cc8a721eae6401fab2/0096%20Simple%20Tent), [Speckle sample](https://github.com/specklesystems/GrasshopperAsyncComponent/blob/6a379d9d4f3e13f99347d9af994f63a4295cc4cf/SampleGhFile.ghx), and [McNeel component-data definition](https://github.com/mcneel/rhino.inside-revit/blob/d61a17e79608be620d7d1f5b41059ffe058eafd7/docs/update_components_data.ghx).
+> **v0.2.0, alpha.** Part of [LIMEN Labs Public](https://github.com/limenlabsdev/LIMENLABSPUBLIC). The test suite uses synthetic files. On Windows, the dependency comparison was also checked against the original and fixed [Simple Tent definitions](https://github.com/jhorikawa/GrasshopperHowtos/tree/162e1ce72a5587dc797ae9cc8a721eae6401fab2/0096%20Simple%20Tent), [Speckle sample](https://github.com/specklesystems/GrasshopperAsyncComponent/blob/6a379d9d4f3e13f99347d9af994f63a4295cc4cf/SampleGhFile.ghx), and [McNeel component-data definition](https://github.com/mcneel/rhino.inside-revit/blob/d61a17e79608be620d7d1f5b41059ffe058eafd7/docs/update_components_data.ghx).
 
 `ghx-deps` reads Grasshopper `.ghx` definitions without Rhino and lists what each one needs: the plug-in libraries recorded in the file (name, version, author, Id), the components it uses (by name and type GUID), any script components, clusters, and absolute file paths baked into the definition. Point it at one file or a whole project folder. It prints Markdown or JSON. With an **allowlist** it becomes a CI gate that fails when a definition needs a plug-in your office hasn't approved.
 
@@ -76,6 +76,54 @@ The Yak HTTP interface is not formally documented. Every answer is checked for t
 
 For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record at a time and stops after 100000 file entries, so memory use doesn't grow with the archive. Entry names come from the directory record (UTF-8 when the archive marks them so, otherwise cp437); the Info-ZIP Unicode Path extra field isn't used, so the report is the same on every Python version. A damaged directory is reported as "not a readable zip".
 
+## Commands in this package
+
+`python -m pip install ./ghx-deps` installs five commands. All read `.ghx` (XML) only and never modify the file.
+
+| Command | What it reports | Output |
+|---|---|---|
+| `ghx-deps` | Plug-in libraries, components, script components, clusters and absolute paths; optional allowlist gate | Markdown or JSON |
+| `ghx-deps-diff` | Dependency changes between two revisions of a definition | Text lines or JSON |
+| `ghx-groups` | Named canvas groups and their direct members | Text outline or JSON |
+| `ghx-notes` | Saved Panel and Scribble text | JSON |
+| `ghx-wires` | Saved wire endpoints and the objects that own them | JSON |
+
+`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added after the 0.1.0 release and are not in a tagged release yet. Install from a checkout of `main` to get them. They have no `--version` option; `ghx-deps --version` gives the package version.
+
+### Compare two revisions
+
+Install the package as above, then run:
+
+```console
+ghx-deps-diff previous.ghx current.ghx
+ghx-deps-diff previous.ghx current.ghx --json --check
+```
+
+Example, from the synthetic fixtures in `scripts/make_fixtures.py` (a core-only definition against one that adds two plug-ins):
+
+```text
+component name="Kit Smooth" id="cccccccc-0000-4000-8000-000000000001": 0 -> 1
+component name="Number Slider" id="aaaaaaaa-0000-4000-8000-000000000001": 2 -> 1
+component name="Sun Path" id="cccccccc-0000-4000-8000-000000000002": 0 -> 1
+library name="MeshKit" id="bbbbbbbb-0000-4000-8000-000000000001" version="2.1.0" assembly_version="2.1.0.0": 0 -> 1
+library name="SolarLab" id="bbbbbbbb-0000-4000-8000-000000000002" version="" assembly_version="0.9.3.0": 0 -> 1
+```
+
+Each changed record shows its count before and after. A plug-in version change produces two rows, one for the old version and one for the new. Components are grouped by recorded name and type GUID. Absolute file references use the same detection rules as `ghx-deps`, with each distinct path counted once. Reordering components has no effect. Edits to wiring, scripts, or parameter values are outside the comparison unless they also change a recorded dependency.
+
+JSON output is an array of changes, empty when the inventories match. A successful comparison exits 0. With `--check`, changes exit 1. Unreadable or invalid input exits 2 and writes a diagnostic to stderr.
+
+### Inspect canvas groups
+
+Use `ghx-groups design.ghx` for a text outline of the groups on the top-level canvas and the components they contain. Add `--json` to get an array of groups, each with its instance ID, nickname and direct members. Nested groups appear as direct references. Each member has its instance ID and the resolved object's name and nickname. A missing reference has a null object. Empty groups are included. A valid definition without groups yields an empty array. The command returns 0 on success or 2 for bad input.
+
+### Canvas notes and wire reports
+
+- `ghx-notes design.ghx` exports the saved text, nickname and instance ID of each top-level Panel or Scribble. Line breaks and empty notes are preserved. For wired panels the text is the saved UserText field, not evaluated upstream data.
+- `ghx-wires design.ghx` exports one row per serialized source reference with source and target port IDs, names and owning objects. It reads standalone parameters and the legacy and ParameterData component port layouts. Unknown source IDs remain visible with a null source. It does not traverse cluster interiors or run the solver.
+
+Both commands emit a JSON array to stdout in archive order. Redirect output to a file to keep a report. An empty report is a successful read (exit 0). Unreadable or invalid definitions exit 2 and write a diagnostic to stderr.
+
 ## What it reads, and what it can't see
 
 - **Libraries** come from the definition's own `GHALibraries` list, which Grasshopper writes when it saves. If an older Grasshopper didn't record a library, `ghx-deps` can't report it.
@@ -88,35 +136,14 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 
 Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) on Linux, Python 3.10 and 3.13. Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
 
+## Known issue in 0.1.0
+
+- **Allowlists saved with a byte-order mark.** If an allowlist file starts with a UTF-8 byte-order mark, the mark stays on the first entry, so that entry never matches. Windows PowerShell 5 (`Out-File -Encoding utf8`) and older Notepad versions write the mark. The first name in the list is then reported as not allowed, and the command exits 1. To avoid it, put a `#` comment on the first line, or save the file as UTF-8 without BOM.
+
 ## Report issues
 
-Open an issue at https://github.com/ferall0gic/LIMENLABSPUBLIC/issues with the command you ran, the `--version` line, and the output. Attach a file only if you are allowed to share it.
+Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output. Attach a file only if you are allowed to share it.
 
 ## License
 
 MIT (see LICENSE). No third-party code is included.
-
-## Compare two revisions
-
-Install the package as above, then run:
-
-```console
-ghx-deps-diff previous.ghx current.ghx
-ghx-deps-diff previous.ghx current.ghx --json --check
-```
-
-Each changed record shows its count before and after. A plug-in version change produces two rows, one for the old version and one for the new. Components are grouped by recorded name and type GUID. Absolute file references use the same detection rules as `ghx-deps`, with each distinct path counted once. Reordering components has no effect. Edits to wiring, scripts, or parameter values are outside the comparison unless they also change a recorded dependency.
-
-JSON output is an array of changes, empty when the inventories match. A successful comparison exits 0. With `--check`, changes exit 1. Unreadable or invalid input exits 2 and writes a diagnostic to stderr.
-## Inspect canvas groups
-
-Use `ghx-groups design.ghx` for a text outline of the groups on the top-level canvas and the components they contain. Add `--json` to get an array of groups, each with its instance ID, nickname and direct members. Nested groups appear as direct references. Each member has its instance ID and the resolved object's name and nickname. A missing reference has a null object. Empty groups are included. A valid definition without groups yields an empty array. The command returns 0 on success or 2 for bad input.
-
-### Canvas notes and wire reports
-
-Install with `python -m pip install ./ghx-deps` from the repository root.
-
-- `ghx-notes design.ghx` exports the saved text, nickname and instance ID of each top-level Panel or Scribble. Line breaks and empty notes are preserved. For wired panels the text is the saved UserText field, not evaluated upstream data.
-- `ghx-wires design.ghx` exports one row per serialized source reference with source and target port IDs, names and owning objects. It reads standalone parameters and the legacy and ParameterData component port layouts. Unknown source IDs remain visible with a null source. It does not traverse cluster interiors or run the solver.
-
-Both commands emit a JSON array to stdout in archive order. Redirect output to a file to keep a report. An empty report is a successful read (exit 0). Unreadable or invalid definitions exit 2 and write a diagnostic to stderr.

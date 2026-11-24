@@ -10,6 +10,8 @@ Open-source research and tools for computational design and architectural softwa
 | [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.0 |
 | [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` needs; allowlist CI gate | v0.1.0 |
 
+Version is the latest tagged release. `main` also has seven newer single-file report commands (see [Additional handoff tools](#additional-handoff-tools)) that are not in a tagged release yet.
+
 All three are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing).
 
 ## inspect3dm
@@ -26,7 +28,7 @@ This is **v0.2 / alpha**, not a finished product. New in v0.2: a `revit` profile
 ### Try it
 
 ```text
-git clone https://github.com/ferall0gic/LIMENLABSPUBLIC.git
+git clone https://github.com/limenlabsdev/LIMENLABSPUBLIC.git
 cd LIMENLABSPUBLIC
 python -m pip install ./inspect3dm
 3dm-inspect inspect3dm/samples/sample.3dm
@@ -64,7 +66,7 @@ ghx-groups design.ghx         # outline named canvas groups and their members
 
 ## Additional handoff tools
 
-The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each command accepts one file and prints JSON.
+The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each command accepts one file and prints JSON. `ghx-deps-diff` compares two `.ghx` files, and `ghx-groups` prints a text outline unless you add `--json`. These eight commands are on `main` only, not in a tagged release yet. They have no `--version` option: use `3dm-diff --version` or `ghx-deps --version` when you report a problem.
 
 ## License
 
@@ -72,4 +74,6 @@ MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Sydney DeVille.
 
 ## Feedback
 
-This is an early release. Please [open an issue](https://github.com/ferall0gic/LIMENLABSPUBLIC/issues) if you try any of the tools — especially if you can test on Windows or macOS, compare results with Rhino's Check command, or compare `--profile revit` findings with what Revit reports on import.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug or propose a change, and [SECURITY.md](SECURITY.md) for security problems (please don't open a public issue for those).
+
+This is an early release. Please [open an issue](https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues) if you try any of the tools — especially if you can test on Windows or macOS, compare results with Rhino's Check command, or compare `--profile revit` findings with what Revit reports on import.
