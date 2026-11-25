@@ -8,11 +8,11 @@ Open-source research and tools for computational design and architectural softwa
 |---|---|---|
 | [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits) | v0.2.0 |
 | [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.0 |
-| [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` needs; allowlist CI gate | v0.1.0 |
+| [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` needs; allowlist CI gate; optional Rhino 9 readiness lookup | v0.2.0 |
 
-Version is the latest tagged release. `main` also has seven newer single-file report commands (see [Additional handoff tools](#additional-handoff-tools)) that are not in a tagged release yet.
+Version is the latest tagged release. `main` also has three newer `3dm-diff` report commands (see [Additional handoff tools](#additional-handoff-tools)) that are not in a tagged release yet.
 
-All three are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing).
+All three are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing). They work offline; the only network use is `ghx-deps --yak`, which you have to ask for.
 
 ## inspect3dm
 
@@ -55,13 +55,14 @@ python -m pip install ./3dm-diff
 
 ## ghx-deps
 
-[`ghx-deps`](ghx-deps/) lists what Grasshopper `.ghx` definitions need: recorded plug-in libraries, components, script components, clusters, and absolute file paths. With an allowlist it can fail a CI build. It reads **`.ghx` only; binary `.gh` is not supported**. See its [README](ghx-deps/README.md).
+[`ghx-deps`](ghx-deps/) lists what Grasshopper `.ghx` definitions need: recorded plug-in libraries, components, script components, clusters, and absolute file paths. With an allowlist it can fail a CI build. It reads **`.ghx` only**: binary `.gh` is not supported, and Grasshopper 2 `.ghz` files are reported as not read. With `--yak` it looks up which plug-ins publish a Rhino 9 build on McNeel's Yak package server (opt-in network use; published builds, not tested compatibility). `--installed` is an offline check against a list of installed plug-ins. See its [README](ghx-deps/README.md).
 
 ```text
 python -m pip install ./ghx-deps
 ghx-deps definitions/ --allowlist office-plugins.txt
 ghx-deps-diff previous.ghx current.ghx
 ghx-groups design.ghx         # outline named canvas groups and their members
+ghx-deps definitions/ --yak --fail-on no-rh9-build   # uses the network
 ```
 
 ## Additional handoff tools

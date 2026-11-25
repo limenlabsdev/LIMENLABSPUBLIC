@@ -372,7 +372,7 @@ The dependency pin is still `rhino3dm>=8,<9`, and the released v0.2.0 does not s
 
 ## Report issues and license
 
-This tool is part of [LIMEN Labs Public](https://github.com/ferall0gic/LIMENLABSPUBLIC). Open an issue there with the command you ran, the `3dm-inspect --version` line, and the report. Attach a model only if you are allowed to share it. Feedback is especially welcome from computational designers who can test on Windows or macOS, or compare results with Rhino's Check command.
+This tool is part of [LIMEN Labs Public](https://github.com/limenlabsdev/LIMENLABSPUBLIC). Open an issue there with the command you ran, the `3dm-inspect --version` line, and the report. Attach a model only if you are allowed to share it. Feedback is especially welcome from computational designers who can test on Windows or macOS, or compare results with Rhino's Check command.
 
 License: MIT. See [LICENSE](LICENSE). `rhino3dm` is McNeel's, under the MIT license.
 

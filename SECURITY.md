@@ -8,11 +8,13 @@ Only the latest release of each tool gets fixes.
 |---|---|
 | inspect3dm | 0.2.x |
 | 3dm-diff | 0.1.x |
-| ghx-deps | 0.1.x |
+| ghx-deps | 0.2.x |
 
 ## What the tools do with your files
 
-All the commands in this repository only read the files you give them. They do not write to, repair, or upload them, make no network calls, and collect no telemetry. `ghx-deps` parses `.ghx` XML with Python's standard-library parser (expat); in our tests it did not fetch external entities and rejected entity-expansion ("billion laughs") input. Binary `.gh` files are not parsed.
+All the commands in this repository only read the files you give them. They do not write to, repair, or upload them, and collect no telemetry. They make no network calls, with one opt-in exception: `ghx-deps --yak` sends each recorded plug-in's Id and name (nothing else from your files) to the Yak package server, `https://yak.rhino3d.com` unless you pass `--yak-source`. No account or token is used. With `--yak-cache`, the answers are written to the directory you name.
+
+`ghx-deps` parses `.ghx` XML with Python's standard-library parser (expat); in our tests it did not fetch external entities and rejected entity-expansion ("billion laughs") input. Binary `.gh` files are not parsed. For Grasshopper 2 `.ghz` files (zip archives) it reads only the zip's central directory, one record at a time and at most 100000 entries; nothing is extracted or decompressed. Yak answers larger than 8 MiB are refused, and redirects to another host or from https to http are not followed.
 
 ## Reporting a vulnerability
 

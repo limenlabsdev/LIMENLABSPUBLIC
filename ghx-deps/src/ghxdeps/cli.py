@@ -348,8 +348,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx file or folder (searched recursively)")
     ap.add_argument("--format", choices=("md", "json"), default="md")
     ap.add_argument("--output", metavar="FILE")
-    ap.add_argument("--allow", action="append", metavar="NAME_OR_ID", help="allowed library name or Id (repeatable)")
-    ap.add_argument("--allowlist", metavar="FILE", help="text file, one allowed library name or Id per line")
+    ap.add_argument("--allow", action="append", metavar="NAME_OR_ID", help="allowed library name, assembly name or Id (repeatable)")
+    ap.add_argument("--allowlist", metavar="FILE", help="text file, one allowed library name, assembly name or Id per line")
     rg = ap.add_argument_group("readiness (opt-in)")
     rg.add_argument("--yak", action="store_true",
                     help="look up each plug-in's published builds on the Yak package server (network)")
@@ -357,11 +357,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     rg.add_argument("--platform", choices=("win", "mac"), help="also say whether this platform has an rhN build")
     rg.add_argument("--yak-prerelease", action="store_true", help="count pre-release versions as builds")
     rg.add_argument("--yak-cache", metavar="DIR", help="store Yak responses here and reuse them")
-    rg.add_argument("--yak-max-age", type=float, default=24, metavar="HOURS", help="cache lifetime (default 24)")
+    rg.add_argument("--yak-max-age", type=float, default=24, metavar="HOURS", help="cache lifetime (default 24; not applied with --yak-offline)")
     rg.add_argument("--yak-offline", action="store_true", help="read the cache only; misses are lookup_failed")
     rg.add_argument("--yak-source", metavar="URL", help=f"Yak server (default {DEFAULT_SOURCE})")
     rg.add_argument("--installed", metavar="FILE",
-                    help="installed plug-ins, one name or Id per line (offline pre-open check)")
+                    help="installed plug-ins, one name, assembly name or Id per line (offline pre-open check)")
     rg.add_argument("--fail-on", action="append", metavar="COND",
                     help="exit 1 on: not-allowed, missing, not-found, no-rhN-build (repeatable)")
     ap.add_argument("--version", action="version", version=f"{TOOL_NAME} {__version__}")

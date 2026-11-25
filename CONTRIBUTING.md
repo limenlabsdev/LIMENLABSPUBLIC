@@ -23,9 +23,9 @@ Open an issue and pick a template. Include the command you ran, the output of th
    python -m pytest inspect3dm/tests
    ```
 
-   (Same for `3dm-diff` and `ghx-deps`.) Python 3.10–3.14.
+   (Same for `3dm-diff` and `ghx-deps`.) Python 3.10 or newer; the test suites are run on 3.10–3.13. The tests never use the network; the one live Yak test in `ghx-deps` runs only with `GHXDEPS_LIVE_YAK=1`.
 3. Tests build their own fixtures: `.3dm` files with `rhino3dm`, and synthetic `.ghx` XML for `ghx-deps` (`scripts/make_fixtures.py` in each tool). Add a fixture for a new case there; do not commit third-party or client models or definitions.
-4. Keep the tools read-only, offline, and dependency-light: no new runtime dependency without discussion in an issue.
+4. Keep the tools read-only, offline by default, and dependency-light: network use only behind an explicit option (like `ghx-deps --yak`), and no new runtime dependency without discussion in an issue.
 5. If you change report output, update the README in the same pull request (the inspect3dm tests check its sample output) and add a line to the tool's `CHANGELOG.md`.
 6. Write report messages as plain sentences that say what happened and what to check next.
 

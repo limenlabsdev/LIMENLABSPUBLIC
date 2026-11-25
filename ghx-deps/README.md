@@ -27,8 +27,8 @@ An allowlist is a text file with one library name, assembly name or library Id p
 | Exit code | Meaning |
 |---|---|
 | 0 | All files read; nothing outside the allowlist (or no allowlist given) |
-| 1 | All files read; a definition needs a library that is not on the allowlist |
-| 2 | A file could not be read (including binary `.gh` and Grasshopper 2 `.ghz`), or bad arguments |
+| 1 | All files read; a definition needs a library that is not on the allowlist, or another `--fail-on` condition was hit (see below) |
+| 2 | A file could not be read (including binary `.gh` and Grasshopper 2 `.ghz`), bad arguments or an unreadable list file, or a Yak lookup failed for a library that a `--fail-on` condition depends on |
 
 ## Rhino 9 readiness and pre-open check (optional)
 
@@ -52,12 +52,14 @@ How a plug-in is matched to a package, first hit wins and nothing is guessed:
 
 A library recorded with the null Id (`00000000-0000-0000-0000-000000000000`) is never searched by Id, because that search matches an unrelated package; its name is still matched exactly (step 2).
 
+Statuses are shown for the default target, Rhino 9. With `--target-rhino N` they read `rhN_build` and `rhN_prerelease_only`, and the `--fail-on` condition is `no-rhN-build`.
+
 | Status | Meaning |
 |---|---|
 | `rh9_build` | A stable version publishes an `rh9_*` distribution (version, Rhino tag and platforms are shown) |
 | `rh9_prerelease_only` | Only pre-release versions publish one (`--yak-prerelease` counts them) |
 | `any_only` | The newest stable version publishes only `any` distributions; not tested for Rhino 9 |
-| `older_only` | Only builds for older Rhino versions are published |
+| `older_only` | No build for the target Rhino is published, only builds for other Rhino versions. Normally these are older ones; with `--target-rhino` below 9, a package that only publishes newer builds is shown this way too |
 | `no_builds` | The package lists versions but no downloadable builds |
 | `ambiguous` | Several packages declare this Id; all are listed and none is picked |
 | `not_found` | No package found by Id or exact name |
@@ -66,13 +68,15 @@ A library recorded with the null Id (`00000000-0000-0000-0000-000000000000`) is 
 
 `--target-rhino 8` reports on another major. `--platform win|mac` says whether that platform has a build.
 
-**`--installed FILE`** uses the allowlist format (one library name or Id per line, `#` comments, case-insensitive) and marks each library installed or not. Libraries that ship with Rhino count as installed. ghx-deps does not discover installed plug-ins itself; write the list by hand or with your own script. This is a cheap check an agent can run before opening a definition, so Grasshopper's missing-plug-in dialog doesn't block an unattended session. It needs `.ghx`; binary `.gh` is still not supported.
+**`--installed FILE`** uses the allowlist format (one library name, assembly name or Id per line, `#` comments, case-insensitive, the same encodings; the null Id matches nothing) and marks each library installed or not. Libraries that ship with Rhino count as installed. ghx-deps does not discover installed plug-ins itself; write the list by hand or with your own script. This is a cheap check an agent can run before opening a definition, so Grasshopper's missing-plug-in dialog doesn't block an unattended session. It needs `.ghx`; binary `.gh` is still not supported.
 
-**Exit codes stay as above.** New failures are opt-in with `--fail-on` (repeatable): `not-allowed` (implied by an allowlist), `missing` (needs `--installed`), `not-found`, `no-rh9-build` (any library whose status is not `rh9_build` or `bundled`). If a lookup fails for a condition you asked for, the exit code is 2: the check could not be completed, so it does not pass. Without `--fail-on`, `--yak` only reports and failures show in the report.
+**Exit codes stay as above.** New failures are opt-in with `--fail-on` (repeatable): `not-allowed` (implied by an allowlist), `missing` (needs `--installed`), `not-found` and `no-rh9-build` (need `--yak`; `no-rh9-build` fails for any library whose status is not `rh9_build` or `bundled`). A condition hit exits 1. If a lookup fails for a condition you asked for, the exit code is 2: the check could not be completed, so it does not pass. Without `--fail-on`, `--yak` only reports and failures show in the report. A condition whose option is missing (`--fail-on missing` without `--installed`), or a `no-rhN-build` that doesn't match `--target-rhino`, exits 2 before any file is read.
 
 JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, source, time, note, and one record per library with `status`, `match`, `packages`, `target_build`, `installed`, `used_by`, `error`) only when `--yak` or `--installed` is given. Without them the output is unchanged.
 
-The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. Answers over 8 MiB are refused, redirects are followed only within the same server, and only well-formed answers are cached. `--yak-source URL` points at another server; it must be `https://` (plain `http://` is accepted for local mirrors and tests only).
+The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. Answers over 8 MiB are refused, redirects are followed only within the same server, and only well-formed answers are cached. Each request times out after 15 seconds and is tried up to 3 times; ghx-deps sends at most 4 requests per second and asks for each URL once per run. Requests carry a `ghx-deps/<version>` User-Agent with this repository's URL. `--yak-source URL` points at another server; it must be `https://` (plain `http://` is accepted for local mirrors and tests only).
+
+**Cache and offline runs.** Without `--yak-cache` nothing is written to disk. With it, each answer is stored as one JSON file per request (named by a hash of the URL; it holds the URL, the UTC time it was fetched and the answer) and reused for `--yak-max-age` hours (default 24; `0` always asks the server again). The directory is created if needed and must be writable. `--yak-offline` reads only the cache and never uses the network: the directory must already exist, entries are used **whatever their age**, and a request that isn't cached becomes `lookup_failed` (exit 2 only if a `--fail-on` condition depends on it). To run offline in CI, fill the cache in an online step with the same `--yak-source`, `--target-rhino` and definitions, then restore it. The cache shows which plug-ins your definitions use, so treat it like the definitions themselves.
 
 For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record at a time and stops after 100000 file entries, so memory use doesn't grow with the archive. Entry names come from the directory record (UTF-8 when the archive marks them so, otherwise cp437); the Info-ZIP Unicode Path extra field isn't used, so the report is the same on every Python version. A damaged directory is reported as "not a readable zip".
 
@@ -88,7 +92,7 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 | `ghx-notes` | Saved Panel and Scribble text | JSON |
 | `ghx-wires` | Saved wire endpoints and the objects that own them | JSON |
 
-`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added after the 0.1.0 release and are not in a tagged release yet. Install from a checkout of `main` to get them. They have no `--version` option; `ghx-deps --version` gives the package version.
+`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` are new in 0.2.0. They have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak`, `--installed` and `--fail-on` belong to `ghx-deps` only.
 
 ### Compare two revisions
 
@@ -130,19 +134,24 @@ Both commands emit a JSON array to stdout in archive order. Redirect output to a
 - **Components** are counted by their stored name and type GUID at the top level of the canvas. Plug-ins used only inside a **cluster** may be missing from the component counts. Clusters are counted so you can check them by hand.
 - **Script components** (C#, VB, Python) are flagged by name. Libraries their code imports are not detected.
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
-- **Binary `.gh` files are not supported** in v0.1. They are reported as not read (exit 2). Save as `.ghx` in Grasshopper first. Reading `.gh` would mean reimplementing GH_IO's binary format, which is not done here.
+- **Binary `.gh` files are not supported.** They are reported as not read (exit 2). Save as `.ghx` in Grasshopper first. Reading `.gh` would mean reimplementing GH_IO's binary format, which is not done here.
 - **Grasshopper 2 `.ghz` files are recognised but not parsed.** A `.ghz` is a zip archive; Grasshopper 2 keeps its plug-in requirements in an entry named `Requirements.root`, whose binary format is not documented. ghx-deps lists the archive's entries from the zip directory (nothing is extracted), says whether `Requirements.root` is present, and reports the file as not read (exit 2), so a folder gate can't pass while a `.ghz` goes unchecked. In JSON the error entry also has a `container` object (`format`, `entry_count`, `entries` (first 100), `entries_truncated`, `requirements_entry`, `requirements_parsed: false`). A zip renamed to `.ghx` is reported the same way instead of as invalid XML.
 - XML is parsed with Python's `xml.etree.ElementTree`, which does not fetch external entities. Still, only run it on files you would open in Grasshopper anyway.
+- Each `.ghx` is read into memory whole. Peak memory is roughly ten times the file size (about 0.7–0.8 GB for a 77 MB definition in our tests). There is no size limit.
 
-Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) on Linux, Python 3.10 and 3.13. Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
+Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) on Linux, Python 3.10–3.13. `--yak` is tested with invented server answers and never uses the network in the default test run; the live Yak test is opt-in (`GHXDEPS_LIVE_YAK=1 python -m pytest ghx-deps/tests -m network`). Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
 
-## Known issue in 0.1.0
+## Known issues
 
-- **Allowlists saved with a byte-order mark.** If an allowlist file starts with a UTF-8 byte-order mark, the mark stays on the first entry, so that entry never matches. Windows PowerShell 5 (`Out-File -Encoding utf8`) and older Notepad versions write the mark. The first name in the list is then reported as not allowed, and the command exits 1. To avoid it, put a `#` comment on the first line, or save the file as UTF-8 without BOM.
+- **List files in UTF-16 without a byte-order mark** are not detected. They are read as UTF-8, so no entry matches: every library is reported as not allowed (or not installed), and the command exits 1 with no hint about the encoding. It fails closed, never passes by mistake. Save list files as UTF-8, or as UTF-16 with a byte-order mark (what Windows PowerShell 5.1 writes).
+- **Markdown tables are not escaped.** A library name or author that contains `|` adds columns to the Markdown report, so a crafted `.ghx` can shift or spoof table cells. Use `--format json` when the report is read by a script or the definitions come from someone you don't trust; JSON is not affected.
+- A file named `.ghx` that starts like a zip archive but is too damaged to read is described as "named .ghz". It is still reported as not read (exit 2).
+
+**Fixed in 0.2.0:** an allowlist that starts with a UTF-8 byte-order mark no longer loses its first entry. In 0.1.0, the first name in such a file never matched, so it was reported as not allowed (exit 1). Windows PowerShell 5.1 (`Out-File -Encoding utf8`) and older Notepad versions write the mark. If you still use 0.1.0, put a `#` comment on the first line or save the file as UTF-8 without BOM.
 
 ## Report issues
 
-Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output. Attach a file only if you are allowed to share it.
+Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output (`--format json` output is the most useful). For a `--yak` problem, say whether you used `--yak-cache`, `--yak-offline` or `--yak-source`. Attach a file only if you are allowed to share it.
 
 ## License
 
