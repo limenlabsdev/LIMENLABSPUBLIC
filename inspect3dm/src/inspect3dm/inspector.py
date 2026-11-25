@@ -69,6 +69,7 @@ class FileResult:
     absolute_tolerance: float | None = None
     angle_tolerance_degrees: float | None = None
     object_count: int = 0
+    block_definition_objects: int = 0  # geometry stored inside block definitions (not in object_count)
     layer_count: int = 0
     findings: list[Finding] = field(default_factory=list)
     # Archive provenance (v0.2.1): archive_version, rhino_version, created_by,
@@ -283,6 +284,16 @@ def _check_document(model, rules: dict[str, Any], res: FileResult) -> list[Findi
             out.append(Finding(sev, "angle_tolerance_range",
                                f"Angle tolerance {degrees_str(ang)} is above the configured maximum of {degrees_str(ahi)}."))
     return out
+
+
+def is_block_definition_object(obj) -> bool:
+    """True for geometry stored inside a block definition.
+
+    rhino3dm lists that geometry in File3dm.Objects with attribute mode
+    InstanceDefinitionObject; it is not a model object (Rhino does not count it).
+    """
+    mode = getattr(getattr(obj, "Attributes", None), "Mode", None)
+    return mode is not None and mode == rhino3dm.ObjectMode.InstanceDefinitionObject
 
 
 def _object_rows(model, layers):
@@ -557,7 +568,8 @@ def inspect_model(model, path: str, profile: Profile) -> FileResult:
     res.angle_tolerance_degrees = round(math.degrees(rad), 9)
     layers = _layer_paths(model)
     rows = list(_object_rows(model, layers))
-    res.object_count = len(rows)
+    res.block_definition_objects = sum(1 for row in rows if is_block_definition_object(row[0]))
+    res.object_count = len(rows) - res.block_definition_objects
     res.layer_count = len(layers)
 
     findings: list[Finding] = []

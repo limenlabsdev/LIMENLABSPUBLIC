@@ -118,6 +118,9 @@ def render_markdown(run: RunResult, color: bool = False) -> str:
             continue
         lines += [f"Status: {status}. {_counts(f.errors, f.warnings)}. "
                   f"{_plural(f.object_count, 'object')}, {_plural(f.layer_count, 'layer')}.", ""]
+        if f.block_definition_objects:
+            lines += [f"Block definitions contain {_plural(f.block_definition_objects, 'object')} "
+                      f"(not counted above; rules still check {'it' if f.block_definition_objects == 1 else 'them'}).", ""]
         lines += [_file_settings_line(f), ""]
         if prov:
             lines += [prov, ""]
@@ -154,6 +157,7 @@ def _file_dict(f: FileResult, include_findings: bool = True) -> dict[str, Any]:
             "angle_tolerance_degrees": f.angle_tolerance_degrees,
             "angle_tolerance_display": degrees_str(f.angle_tolerance_degrees),
             "object_count": f.object_count,
+            "block_definition_objects": f.block_definition_objects,
             "layer_count": f.layer_count,
         })
     d["summary"] = {"errors": f.errors, "warnings": f.warnings}

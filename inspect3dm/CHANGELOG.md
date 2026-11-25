@@ -15,6 +15,9 @@ Tests
 - Committed fixture `tests/data/line_v9.3dm` (one line, archive version 90, written by rhino3dm 9.2.0b1 with `scripts/make_v9_fixture.py`) so the rhino3dm 8 run exercises a Rhino 9 archive. Not a file saved by Rhino 9 itself.
 - Test run, synthetic fixtures: rhino3dm 8.35.0 169 passed; rhino3dm 9.2.0b1 165 passed, 4 skipped (unit-setter and README-sample tests).
 
+Fixed
+- Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so a file with one placed block whose definition holds one curve reported "2 objects"; it now reports "1 object". The definition geometry is counted separately: a new JSON key `block_definition_objects` (additive; `object_count` keeps its name) and, when it is not zero, a separate Markdown line. Rules still check definition geometry, as before.
+
 ## 0.2.0 (2026-11-15)
 
 Added
