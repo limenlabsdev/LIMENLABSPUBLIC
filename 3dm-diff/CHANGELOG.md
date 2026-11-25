@@ -10,6 +10,8 @@
 - A guard test fails if code outside `_rh.py` uses one of the rhino3dm calls that changed shape in 9.x.
 - `DIFF3DM_FIXTURES=<folder>` runs the suite on prebuilt fixtures. Test run: rhino3dm 8.35.0 and 9.2.0b1 both 31 passed (9.x on fixtures built under 8.35).
 
+- Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so it was added to the object counts. It is still compared, but the `objects_*` summary counts now cover model objects only, and new summary keys `block_definition_objects_added`, `_removed`, `_changed`, `_reidentified` and `_unchanged` count the definition geometry. Object rows in JSON carry `"block_definition": true/false`, the Markdown report adds a "Block definitions:" line and marks rows "(block definition)", and `--textconv` lines end in ` block_definition`. All JSON changes are additive.
+
 ## 0.1.0 (2026-11-15)
 
 - First public release: an ID-based diff of two `.3dm` files covering objects, layers, document settings, and document user text. It produces Markdown and JSON, uses `diff`-style exit codes, and has `--match-geometry`, `--ignore`, and a `--textconv` mode for `git diff`.

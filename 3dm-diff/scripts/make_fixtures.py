@@ -21,6 +21,17 @@ def add_layer(m, layer) -> int:
     return len(m.Layers) - 1 if idx is None else idx
 
 
+def instance_reference(idef_id, xform):
+    """Block instance geometry (9.x renamed InstanceReference to InstanceReferenceGeometry)."""
+    cls = getattr(r, "InstanceReference", None) or r.InstanceReferenceGeometry
+    return cls(idef_id, xform)
+
+
+def is_instance_reference(geom) -> bool:
+    cls = getattr(r, "InstanceReference", None) or r.InstanceReferenceGeometry
+    return isinstance(geom, cls)
+
+
 def set_object_id(attrs, oid) -> None:
     if hasattr(attrs, "ObjectId"):
         attrs.ObjectId = oid

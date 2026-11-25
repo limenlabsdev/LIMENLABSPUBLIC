@@ -80,9 +80,37 @@ def summary_line(d: Diff) -> str:
     return "Objects: " + ", ".join(parts) + "." + (" " + "; ".join(extra).capitalize() + "." if extra else "")
 
 
+def _n_objects(n: int) -> str:
+    return f"{n} object" + ("" if n == 1 else "s")
+
+
+def block_definition_line(d: Diff) -> str | None:
+    """Separate counts for geometry inside block definitions (None when there is none)."""
+    c = d.counts()
+    keys = ("added", "removed", "changed", "reidentified", "unchanged")
+    v = {k: c[f"block_definition_objects_{k}"] for k in keys}
+    if not any(v.values()):
+        return None
+    if not (v["added"] or v["removed"] or v["changed"] or v["reidentified"]):
+        return f"Block definitions: {_n_objects(v['unchanged'])} unchanged."
+    parts = [f"{v['added']} added", f"{v['removed']} removed", f"{v['changed']} changed"]
+    if v["reidentified"]:
+        parts.append(f"{v['reidentified']} re-identified")
+    parts.append(f"{v['unchanged']} unchanged")
+    return "Block definitions: " + ", ".join(parts) + "."
+
+
+def _kind(change: str, block_definition: bool) -> str:
+    return f"{change} (block definition)" if block_definition else change
+
+
 def render_markdown(d: Diff) -> str:
-    L = [summary_line(d), "", f"{TOOL_NAME} {__version__}, rhino3dm {RHINO3DM_VERSION}.",
-         f"Old: {d.old.path}{_fmt(d.old)}", f"New: {d.new.path}{_fmt(d.new)}", ""]
+    L = [summary_line(d)]
+    bdl = block_definition_line(d)
+    if bdl:
+        L.append(bdl)
+    L += ["", f"{TOOL_NAME} {__version__}, rhino3dm {RHINO3DM_VERSION}.",
+          f"Old: {d.old.path}{_fmt(d.old)}", f"New: {d.new.path}{_fmt(d.new)}", ""]
     notes = archive_notes(d)
     if notes:
         L += [f"Note: {n}" for n in notes] + [""]
@@ -105,9 +133,9 @@ def render_markdown(d: Diff) -> str:
     if d.objects_added or d.objects_removed or d.objects_changed or d.objects_reidentified:
         L += ["## Objects", "", "| Change | Object ID | Type | Layer | Detail |", "|---|---|---|---|---|"]
         for o in d.objects_added:
-            L.append(f"| added | {o.id} | {o.type} | {_cell(o.layer)} | {_cell(o.name)} |")
+            L.append(f"| {_kind('added', o.block_definition)} | {o.id} | {o.type} | {_cell(o.layer)} | {_cell(o.name)} |")
         for o in d.objects_removed:
-            L.append(f"| removed | {o.id} | {o.type} | {_cell(o.layer)} | {_cell(o.name)} |")
+            L.append(f"| {_kind('removed', o.block_definition)} | {o.id} | {o.type} | {_cell(o.layer)} | {_cell(o.name)} |")
         for c in d.objects_changed:
             bits = []
             for k, (a, b) in c.changed.items():
@@ -123,9 +151,9 @@ def render_markdown(d: Diff) -> str:
                         f"{k}: {a.get(k, '(none)')} \u2192 {b.get(k, '(none)')}" for k in keys))
                 else:
                     bits.append(f"{k}: {_cell(a)} \u2192 {_cell(b)}")
-            L.append(f"| changed | {c.id} | {c.type} | {_cell(c.layer)} | {_cell('; '.join(bits))} |")
+            L.append(f"| {_kind('changed', c.block_definition)} | {c.id} | {c.type} | {_cell(c.layer)} | {_cell('; '.join(bits))} |")
         for a, b in d.objects_reidentified:
-            L.append(f"| re-identified | {b.id} | {b.type} | {_cell(b.layer)} | same geometry; old ID {a.id} |")
+            L.append(f"| {_kind('re-identified', b.block_definition)} | {b.id} | {b.type} | {_cell(b.layer)} | same geometry; old ID {a.id} |")
         L.append("")
     L += ["---", "", NOTE, ""]
     return "\n".join(L)
@@ -134,7 +162,8 @@ def render_markdown(d: Diff) -> str:
 def render_json(d: Diff) -> str:
     def obj(o):
         return {"id": o.id, "type": o.type, "layer": o.layer, "name": o.name,
-                "user_text": dict(o.user_text), "geometry_hash": o.geometry_hash}
+                "user_text": dict(o.user_text), "geometry_hash": o.geometry_hash,
+                "block_definition": o.block_definition}
     doc = {
         "schema_version": SCHEMA_VERSION,
         "tool": TOOL_NAME, "tool_version": __version__, "rhino3dm_version": RHINO3DM_VERSION,
@@ -147,7 +176,8 @@ def render_json(d: Diff) -> str:
             "added": [obj(o) for o in d.objects_added],
             "removed": [obj(o) for o in d.objects_removed],
             "changed": [c.to_dict() for c in d.objects_changed],
-            "reidentified": [{"old_id": a.id, "new_id": b.id, "type": b.type, "layer": b.layer}
+            "reidentified": [{"old_id": a.id, "new_id": b.id, "type": b.type, "layer": b.layer,
+                              "block_definition": b.block_definition}
                              for a, b in d.objects_reidentified],
         },
     }
@@ -167,5 +197,6 @@ def render_textconv(s: Snapshot) -> str:
     for o in sorted(s.objects.values(), key=lambda x: (x.layer or "", x.type, x.id)):
         ut = "".join(f" {k}={v}" for k, v in o.user_text)
         nm = f" name={o.name}" if o.name else ""
-        L.append(f"object {o.layer or '-'} {o.type} {o.id} geom={_short(o.geometry_hash)}{nm}{ut}")
+        bd = " block_definition" if o.block_definition else ""
+        L.append(f"object {o.layer or '-'} {o.type} {o.id} geom={_short(o.geometry_hash)}{nm}{ut}{bd}")
     return "\n".join(L) + "\n"

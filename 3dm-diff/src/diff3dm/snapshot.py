@@ -18,6 +18,16 @@ class ReadError(Exception):
     """A file could not be read. The message is user-facing."""
 
 
+def is_block_definition_object(obj) -> bool:
+    """True for geometry stored inside a block definition.
+
+    rhino3dm lists that geometry in File3dm.Objects with attribute mode
+    InstanceDefinitionObject; it is not a model object (Rhino does not count it).
+    """
+    mode = getattr(getattr(obj, "Attributes", None), "Mode", None)
+    return mode is not None and mode == rhino3dm.ObjectMode.InstanceDefinitionObject
+
+
 def _unit_name(unit_system) -> str:
     raw = getattr(unit_system, "name", str(unit_system).split(".")[-1])
     return re.sub(r"(?<!^)(?=[A-Z])", " ", raw).lower()
@@ -85,6 +95,7 @@ class ObjectRec:
     user_text: tuple[tuple[str, str], ...]
     geometry_hash: str | None
     bbox: tuple[float, ...] | None
+    block_definition: bool = False  # geometry inside a block definition, not a model object
 
     def fields(self) -> dict[str, Any]:
         return {"type": self.type, "layer": self.layer, "name": self.name,
@@ -150,5 +161,6 @@ def load_snapshot(path: str) -> Snapshot:
             user_text=tuple(sorted(_user_strings(attrs).items())),
             geometry_hash=geometry_hash(geom),
             bbox=_bbox(geom),
+            block_definition=is_block_definition_object(obj),
         )
     return snap
