@@ -5,7 +5,8 @@
     "path": "Walls",
     "objects": 1,
     "visible": true,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   },
   {
     "id": "ba7a82e1-ff40-553a-b3ee-57b6c45b3337",
@@ -13,7 +14,8 @@
     "path": "Grid",
     "objects": 1,
     "visible": false,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   },
   {
     "id": "a3fcf81c-0f85-5572-a40b-392886c59547",
@@ -21,7 +23,8 @@
     "path": "Locked",
     "objects": 1,
     "visible": true,
-    "locked": true
+    "locked": true,
+    "block_definition_objects": 0
   },
   {
     "id": "b2a4e472-1304-5d63-8c20-f9cf2456569f",
@@ -29,7 +32,8 @@
     "path": "Empty",
     "objects": 0,
     "visible": true,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   },
   {
     "id": "dc6848d8-6b9a-5de5-80d3-54087824784c",
@@ -37,6 +41,7 @@
     "path": "Walls::Doors",
     "objects": 1,
     "visible": true,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   }
 ]

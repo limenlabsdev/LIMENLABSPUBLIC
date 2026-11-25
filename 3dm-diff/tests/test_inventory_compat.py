@@ -5,12 +5,15 @@ scripts/make_inventory_fixture.py under rhino3dm 8.35.0 and 9.2.0b2 (fixed
 object IDs). The golden JSON files are the commands' output on 8.35.0 before
 the reports were routed through the compatibility shim; every reader must
 reproduce them byte for byte, for a file written by either major.
+inventory_layers.json was regenerated once when 3dm-layers gained the
+"block_definition_objects" key (0 in every row: the fixture has no blocks).
 """
 
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+import rhino3dm
 
 from diff3dm import inventory
 
@@ -78,11 +81,19 @@ def _fake_model(major):
 def test_reports_on_both_api_shapes(major):
     model = _fake_model(major)
     assert inventory.layers(model) == [{"id": "L0", "index": 0, "path": "Walls", "objects": 1,
-                                        "visible": False, "locked": True}]
+                                        "visible": False, "locked": True, "block_definition_objects": 0}]
     assert inventory.tags(model) == {"document": {"issue": "P01"},
                                      "objects": [{"id": "o1", "name": "A", "values": {"mark": "W1"}}]}
     assert inventory.duplicates(model) == {"groups": [], "unhashed_object_ids": ["o1"]}
 
+
+@pytest.mark.parametrize("major", [8, 9])
+def test_layers_counts_block_definition_geometry_on_both_api_shapes(major):
+    model = _fake_model(major)
+    inner = NS(**vars(model.Objects[0].Attributes), Mode=rhino3dm.ObjectMode.InstanceDefinitionObject)
+    model.Objects.append(NS(Attributes=inner, Geometry=None))
+    assert inventory.layers(model) == [{"id": "L0", "index": 0, "path": "Walls", "objects": 1,
+                                        "visible": False, "locked": True, "block_definition_objects": 1}]
 
 class _Unsupported:
     """A model whose tables raise like an rhino3dm API that is not supported."""

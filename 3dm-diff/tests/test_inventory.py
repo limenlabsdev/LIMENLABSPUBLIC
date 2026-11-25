@@ -2,7 +2,7 @@ import rhino3dm as r
 
 from diff3dm.inventory import duplicates, layers, tags
 from diff3dm.snapshot import read_model
-from make_fixtures import set_string  # scripts/ is on sys.path (conftest.py)
+from make_fixtures import instance_reference, set_string  # scripts/ is on sys.path (conftest.py)
 
 
 def test_saved_model_reports(tmp_path):
@@ -37,5 +37,25 @@ def test_unresolved_layer_index_is_counted():
 
     orphan = SimpleNamespace(Attributes=SimpleNamespace(LayerIndex=-1))
     assert layers(SimpleNamespace(Objects=[orphan], Layers=[])) == [
-        {"id": None, "index": -1, "path": None, "objects": 1, "visible": None, "locked": None}
+        {"id": None, "index": -1, "path": None, "objects": 1, "visible": None, "locked": None,
+         "block_definition_objects": 0}
     ]
+
+
+def test_layers_count_excludes_block_definition_geometry(tmp_path):
+    # rhino3dm lists block-definition geometry in File3dm.Objects; it is not a model object
+    model = r.File3dm()
+    for name in ("Blocks", "InsideBlockOnly"):
+        layer = r.Layer()
+        layer.Name = name
+        model.Layers.Add(layer)
+    placed, inner = r.ObjectAttributes(), r.ObjectAttributes()
+    placed.LayerIndex, inner.LayerIndex = 0, 1
+    curve = r.LineCurve(r.Point3d(0, 0, 0), r.Point3d(1, 0, 0))
+    idx = model.InstanceDefinitions.Add("ExampleBlock", "", "", "", r.Point3d(0, 0, 0), (curve,), (inner,))
+    model.Objects.Add(instance_reference(model.InstanceDefinitions[idx].Id, r.Transform.Translation(0, 0, 0)), placed)
+    path = tmp_path / "block.3dm"
+    assert model.Write(str(path), 8)
+    rows = {row["path"]: row for row in layers(read_model(str(path)))}
+    assert (rows["Blocks"]["objects"], rows["Blocks"]["block_definition_objects"]) == (1, 0)
+    assert (rows["InsideBlockOnly"]["objects"], rows["InsideBlockOnly"]["block_definition_objects"]) == (0, 1)

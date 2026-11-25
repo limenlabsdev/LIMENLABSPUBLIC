@@ -6,18 +6,25 @@ import json
 import sys
 
 from . import _rh
-from .snapshot import ReadError, geometry_hash, read_model
+from .snapshot import ReadError, geometry_hash, is_block_definition_object, read_model
 
 
 def layers(model):
-    counts = Counter(obj.Attributes.LayerIndex for obj in model.Objects)
+    """One row per layer. "objects" counts model objects only; geometry stored
+    inside block definitions is counted in "block_definition_objects"."""
+    counts, definition_counts = Counter(), Counter()
+    for obj in model.Objects:
+        target = definition_counts if is_block_definition_object(obj) else counts
+        target[obj.Attributes.LayerIndex] += 1
     rows = []
     for layer in model.Layers:
         rows.append({"id": str(layer.Id), "index": layer.Index, "path": layer.FullPath or layer.Name,
-                     "objects": counts.pop(layer.Index, 0), "visible": _rh.layer_visible(layer), "locked": _rh.layer_locked(layer)})
-    for index, count in sorted(counts.items()):
-        rows.append({"id": None, "index": index, "path": None, "objects": count,
-                     "visible": None, "locked": None})
+                     "objects": counts.pop(layer.Index, 0), "visible": _rh.layer_visible(layer), "locked": _rh.layer_locked(layer),
+                     "block_definition_objects": definition_counts.pop(layer.Index, 0)})
+    for index in sorted(set(counts) | set(definition_counts)):
+        rows.append({"id": None, "index": index, "path": None, "objects": counts.get(index, 0),
+                     "visible": None, "locked": None,
+                     "block_definition_objects": definition_counts.get(index, 0)})
     return rows
 
 
@@ -73,7 +80,8 @@ def run(report, description, command):
 
 
 def layers_cli():
-    return run(layers, "Count object-table entries on each Rhino layer, including empty layers.", "3dm-layers")
+    return run(layers, "Count model objects on each Rhino layer, including empty layers "
+               "(geometry inside block definitions is counted separately).", "3dm-layers")
 
 
 def tags_cli():
