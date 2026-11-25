@@ -22,7 +22,7 @@ ghx-deps definitions/ --allowlist office-plugins.txt
 ghx-deps facade.ghx --allow MeshKit --allow bbbbbbbb-0000-4000-8000-000000000002
 ```
 
-An allowlist is a text file with one library name or library Id per line. `#` starts a comment, and matching ignores case. An empty allowlist means "core Grasshopper only".
+An allowlist is a text file with one library name, assembly name or library Id per line. `#` starts a comment, and matching ignores case. An empty allowlist means "core Grasshopper only". Some definitions record a library with the null Id (`00000000-0000-0000-0000-000000000000`) and no name (GhPython does); list those by assembly name (e.g. `GhPython`). The null Id matches nothing. Save the file as UTF-8; UTF-8, UTF-16 and UTF-32 files with a byte-order mark (Windows PowerShell 5.1 `>` / `Out-File` writes UTF-16) are read too.
 
 | Exit code | Meaning |
 |---|---|
@@ -58,6 +58,7 @@ A library recorded with the null Id (`00000000-0000-0000-0000-000000000000`) is 
 | `rh9_prerelease_only` | Only pre-release versions publish one (`--yak-prerelease` counts them) |
 | `any_only` | The newest stable version publishes only `any` distributions; not tested for Rhino 9 |
 | `older_only` | Only builds for older Rhino versions are published |
+| `no_builds` | The package lists versions but no downloadable builds |
 | `ambiguous` | Several packages declare this Id; all are listed and none is picked |
 | `not_found` | No package found by Id or exact name |
 | `bundled` | Ships with Rhino (Grasshopper, GhPython, RhinoCodePluginGH, Kangaroo2 Components); not looked up |
@@ -71,7 +72,9 @@ A library recorded with the null Id (`00000000-0000-0000-0000-000000000000`) is 
 
 JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, source, time, note, and one record per library with `status`, `match`, `packages`, `target_build`, `installed`, `used_by`, `error`) only when `--yak` or `--installed` is given. Without them the output is unchanged.
 
-The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. `--yak-source URL` points at another server.
+The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. Answers over 8 MiB are refused, redirects are followed only within the same server, and only well-formed answers are cached. `--yak-source URL` points at another server; it must be `https://` (plain `http://` is accepted for local mirrors and tests only).
+
+Known limit: for a `.ghz` or other zip, the entry count is capped at 100000 in the report, but Python's `zipfile` still reads the whole central directory into memory. Only run ghx-deps on archives you chose.
 
 ## What it reads, and what it can't see
 

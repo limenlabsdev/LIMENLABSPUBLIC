@@ -45,13 +45,16 @@ def describe_zip(path: str | Path) -> dict:
     """
     with zipfile.ZipFile(path) as zf:
         infos = zf.infolist()
-    files = [i for i in infos if not i.is_dir()][:MAX_ENTRIES]
+    all_files = [i for i in infos if not i.is_dir()]
+    capped = len(all_files) > MAX_ENTRIES
+    files = all_files[:MAX_ENTRIES]
     req = [i.filename for i in files if i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
            == REQUIREMENTS_ENTRY]
     names = sorted(_clean(i.filename) for i in files)
     return {
         "format": "zip",
         "entry_count": len(files),
+        "entry_count_capped": capped,
         "entries": names[:MAX_LISTED],
         "entries_truncated": len(names) > MAX_LISTED,
         "requirements_entry": _clean(req[0]) if req else None,
@@ -61,11 +64,12 @@ def describe_zip(path: str | Path) -> dict:
 
 def ghz_message(p: Path, info: dict) -> str:
     n = info["entry_count"]
+    count = f"at least {n} entries" if info.get("entry_count_capped") else f"{n} entr{'y' if n == 1 else 'ies'}"
     if info["requirements_entry"]:
-        has = (f"It has {n} entr{'y' if n == 1 else 'ies'}, including {info['requirements_entry']}, "
+        has = (f"It has {count}, including {info['requirements_entry']}, "
                "where Grasshopper 2 stores plug-in requirements in an undocumented binary format")
     else:
-        has = (f"It has {n} entr{'y' if n == 1 else 'ies'} and no Requirements.root entry, "
+        has = (f"It has {count} and no Requirements.root entry, "
                "so it may not be a Grasshopper 2 definition")
     what = ("a Grasshopper 2 .ghz (zip archive)" if p.suffix.lower() == ".ghz"
             else "a zip archive, not XML (it may be a renamed Grasshopper 2 .ghz)")

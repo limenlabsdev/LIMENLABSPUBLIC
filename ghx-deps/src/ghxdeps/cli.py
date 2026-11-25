@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
+import math
 import re
 import sys
+import urllib.parse
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
 from . import TOOL_NAME, __version__
-from .manifest import GhxError, Library, Manifest, discover, read_manifest
-from .readiness import NOTE, assembly_name, is_bundled, resolve, result_record
+from .manifest import (NULL_ID, GhxError, Library, Manifest, assembly_name, discover, display_name, identity,
+                       match_keys, read_manifest)
+from .readiness import NOTE, is_bundled, resolve, result_record
 from .yak import DEFAULT_SOURCE, YakClient, urllib_opener
 
 DASH = "\u2014"
@@ -38,27 +42,66 @@ exit codes:
 FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
 
 
-def _read_name_list(path: str, what: str) -> list[str]:
-    """One library name or Id per line; '#' starts a comment."""
+# Checked in this order: the UTF-16 LE BOM is a prefix of the UTF-32 LE BOM.
+_BOMS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF32_LE, "utf-32-le"), (codecs.BOM_UTF32_BE, "utf-32-be"),
+         (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+NULL_ID_NOTE = ("{where} lists the null Id, which matches no library; list the assembly name instead "
+                "(e.g. GhPython).")
+
+
+def _decode_list(data: bytes) -> str:
+    """Decode a list file by its byte-order mark (UTF-8/32/16); without one, strict UTF-8."""
+    for bom, codec in _BOMS:
+        if data.startswith(bom):
+            return data[len(bom):].decode(codec)
+    return data.decode("utf-8")
+
+
+def _read_name_list(path: str, what: str) -> tuple[list[str], list[int]]:
+    """(entries, line numbers that list the null Id). One name or Id per line; '#' starts a comment.
+
+    Null-Id lines are not returned as entries: the null Id never matches a library.
+    """
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        data = Path(path).read_bytes()
     except OSError as exc:
         raise GhxError(f"{what} '{path}' could not be read ({exc.strerror}).") from None
-    names = []
-    for line in text.splitlines():
+    try:
+        text = _decode_list(data)
+    except UnicodeDecodeError:
+        raise GhxError(f"{what} '{path}' is not UTF-8 or UTF-16 text. "
+                       "Save it as UTF-8 (PowerShell: -Encoding utf8).") from None
+    names, null_lines = [], []
+    for n, line in enumerate(text.splitlines(), start=1):
         line = line.split("#", 1)[0].strip()
-        if line:
+        if not line:
+            continue
+        if line.lower() == NULL_ID:
+            null_lines.append(n)
+        else:
             names.append(line)
-    return names
+    return names, null_lines
+
+
+def _load_list(path: str, what: str) -> set[str]:
+    """Lower-cased entries of a list file; one stderr note per null-Id line."""
+    names, null_lines = _read_name_list(path, what)
+    for n in null_lines:
+        sys.stderr.write(NULL_ID_NOTE.format(where=f"{path}: line {n}") + "\n")
+    return {x.lower() for x in names}
 
 
 def _load_allow(args) -> set[str] | None:
-    names = list(args.allow or [])
+    raw = list(args.allow or [])
+    allow = set()
+    if any(a.strip().lower() == NULL_ID for a in raw):
+        sys.stderr.write(NULL_ID_NOTE.format(where="--allow") + "\n")
+    allow |= {a.strip().lower() for a in raw} - {NULL_ID, ""}
     if args.allowlist:
-        names += _read_name_list(args.allowlist, "Allowlist")
-    if not names and not args.allowlist:
+        allow |= _load_list(args.allowlist, "Allowlist")
+    if not raw and not args.allowlist:
         return None
-    return {n.lower() for n in names}
+    return allow
 
 
 def _make_opener():
@@ -88,36 +131,66 @@ def _check_args(args) -> set[str]:
         raise GhxError(f"{', '.join(yak_only)} need --yak.")
     if args.yak_offline and not args.yak_cache:
         raise GhxError("--yak-offline needs --yak-cache DIR.")
-    if args.target_rhino < 1:
-        raise GhxError("--target-rhino must be a positive Rhino major version.")
+    if not 1 <= args.target_rhino <= 99:
+        raise GhxError("--target-rhino must be a Rhino major version from 1 to 99.")
+    if not math.isfinite(args.yak_max_age) or args.yak_max_age < 0:
+        raise GhxError(f"--yak-max-age must be a finite number of hours, 0 or more (got {args.yak_max_age}).")
+    if args.yak_source is not None:
+        u = urllib.parse.urlsplit(args.yak_source)
+        if u.scheme not in ("https", "http") or not u.hostname:
+            raise GhxError(f"--yak-source '{args.yak_source}' must be an https:// (or http:// for a local "
+                           "mirror) URL with a host.")
+    if args.yak and args.yak_cache:
+        _check_cache_dir(Path(args.yak_cache), offline=args.yak_offline)
     return fail_on
 
 
-def _readiness(results, args) -> dict:
-    """De-duplicated libraries across files, with Yak and/or installed status."""
-    seen: dict[tuple[str, str], tuple[Library, list[str]]] = {}
+def _probe_writable(d: Path) -> None:
+    """Create and remove a probe file in ``d`` (raises OSError if that is not possible)."""
+    probe = d / ".ghx-deps-write-probe"
+    probe.write_bytes(b"")
+    probe.unlink()
+
+
+def _check_cache_dir(d: Path, offline: bool) -> None:
+    if d.exists() and not d.is_dir():
+        raise GhxError(f"--yak-cache '{d}' is not a writable directory (it is a file).")
+    if offline:
+        if not d.is_dir():
+            raise GhxError(f"--yak-cache '{d}' does not exist; --yak-offline needs a cache from an earlier run.")
+        return
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        _probe_writable(d)
+    except OSError as exc:
+        raise GhxError(f"--yak-cache '{d}' is not a writable directory ({exc.strerror or exc}).") from None
+
+
+def _readiness(results, args, installed: set[str] | None = None) -> dict:
+    """De-duplicated libraries across files (by :func:`identity`), with Yak and/or installed status."""
+    seen: dict[tuple, tuple[Library, list[str], set[str]]] = {}
     for m in results:
         for lib in m.libraries:
-            key = (lib.id.lower(), lib.name)
-            seen.setdefault(key, (lib, []))[1].append(m.path)
-    installed = None
-    if args.installed:
-        installed = {n.lower() for n in _read_name_list(args.installed, "Installed list")}
+            entry = seen.setdefault(identity(lib), (lib, [], set()))
+            entry[1].append(m.path)
+            entry[2].add(assembly_name(lib))
     client = None
     if args.yak:
         client = YakClient(source=args.yak_source or DEFAULT_SOURCE, cache_dir=args.yak_cache,
                            max_age_hours=args.yak_max_age, offline=args.yak_offline, opener=_make_opener())
     libs = []
-    for (_, _), (lib, used_by) in sorted(seen.items(), key=lambda kv: (kv[0][1].lower(), kv[0][0])):
+    order = sorted(seen.items(), key=lambda kv: (display_name(kv[1][0]).lower(), kv[1][0].id.lower(), kv[0]))
+    for _, (lib, used_by, asms) in order:
+        asms = sorted(asms - {""})
         if client is not None:
             rec = resolve(lib, client, target=args.target_rhino, prerelease=args.yak_prerelease,
-                          platform=args.platform)
+                          platform=args.platform, assemblies=asms)
         else:
-            rec = result_record(lib, status="bundled" if is_bundled(lib) else None)
+            bundled = is_bundled(lib) or any(is_bundled(Library("", "", "", a, "", "")) for a in asms)
+            rec = result_record(lib, assemblies=asms, status="bundled" if bundled else None)
         rec["installed"] = None
         if installed is not None:
-            rec["installed"] = rec["status"] == "bundled" or bool(
-                {lib.name.lower(), lib.id.lower(), assembly_name(lib).lower()} - {""} & installed)
+            rec["installed"] = rec["status"] == "bundled" or bool(match_keys(lib, asms) & installed)
         rec["used_by"] = sorted(set(used_by))
         libs.append(rec)
     return {
@@ -200,14 +273,14 @@ def _exit_for(results, allow, rd, fail_on) -> int:
 def _not_allowed(m: Manifest, allow: set[str] | None):
     if allow is None:
         return []
-    return [lib for lib in m.libraries if lib.name.lower() not in allow and lib.id.lower() not in allow]
+    return [lib for lib in m.libraries if not match_keys(lib) & allow]
 
 
 def _md(results, errors, allow, rd=None) -> str:
     libs_all: dict[tuple[str, str], set[str]] = {}
     for m in results:
         for lib in m.libraries:
-            libs_all.setdefault((lib.name, lib.display_version), set()).add(m.path)
+            libs_all.setdefault((display_name(lib), lib.display_version), set()).add(m.path)
     L = [f"{len(results)} definition(s) read, {len(errors)} not read. "
          f"{len(libs_all)} distinct plug-in library version(s).", "",
          f"{TOOL_NAME} {__version__}. Libraries are those the definition records in its GHALibraries "
@@ -226,7 +299,7 @@ def _md(results, errors, allow, rd=None) -> str:
         if m.libraries:
             L += ["| Library | Version | Author | Id |", "|---|---|---|---|"]
             for lib in m.libraries:
-                L.append(f"| {lib.name} | {lib.display_version or DASH} | {lib.author or DASH} | {lib.id} |")
+                L.append(f"| {display_name(lib)} | {lib.display_version or DASH} | {lib.author or DASH} | {lib.id} |")
         else:
             L.append("No plug-in libraries recorded.")
         L.append("")
@@ -234,7 +307,7 @@ def _md(results, errors, allow, rd=None) -> str:
             L += _readiness_line(m, rd)
         bad = _not_allowed(m, allow)
         if bad:
-            L += ["Not on the allowlist: " + ", ".join(sorted(b.name for b in bad)) + ".", ""]
+            L += ["Not on the allowlist: " + ", ".join(sorted(display_name(b) for b in bad)) + ".", ""]
         if m.script_components:
             L += ["Script components: " + ", ".join(f"{n} x{c}" for n, c in sorted(m.script_components.items()))
                   + ". Their code may import further libraries that are not listed above.", ""]
@@ -256,7 +329,7 @@ def _json(results, errors, allow, rd=None) -> str:
         "files": [{
             "path": m.path, "grasshopper_version": m.grasshopper_version, "archive_version": m.archive_version,
             "libraries": [lib.to_dict() for lib in m.libraries],
-            "not_allowed": sorted(b.name for b in _not_allowed(m, allow)),
+            "not_allowed": sorted(display_name(b) for b in _not_allowed(m, allow)),
             "object_count": m.object_count,
             "components": [{"name": n, "guid": g, "count": c}
                            for (n, g), c in sorted(m.components.items(), key=lambda kv: (-kv[1], kv[0]))],
@@ -297,10 +370,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
     try:
-        allow = _load_allow(args)
         fail_on = _check_args(args)
-        if args.installed:
-            _read_name_list(args.installed, "Installed list")  # fail early, before any lookup
+        allow = _load_allow(args)
+        installed = _load_list(args.installed, "Installed list") if args.installed else None  # before any lookup
     except GhxError as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
@@ -316,7 +388,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             errors.append((str(f), str(exc), exc.detail))
     for f in gh:
         errors.append((str(f), "binary .gh is not supported; save it as .ghx in Grasshopper.", None))
-    rd = _readiness(results, args) if (args.yak or args.installed) else None
+    rd = _readiness(results, args, installed) if (args.yak or args.installed) else None
     text = _json(results, errors, allow, rd) if args.format == "json" else _md(results, errors, allow, rd)
     if args.output:
         Path(args.output).write_text(text, encoding="utf-8")

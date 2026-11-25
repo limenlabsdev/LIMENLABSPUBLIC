@@ -84,6 +84,7 @@ def no_real_network(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("a test tried to open a real network connection")
     monkeypatch.setattr(urllib.request, "urlopen", boom)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", boom)  # the Yak opener uses build_opener()
     monkeypatch.setattr(yak.time, "sleep", lambda s: None)
 
 

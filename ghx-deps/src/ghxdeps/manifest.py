@@ -26,6 +26,8 @@ FILE_EXTENSIONS = (
     ".ifc", ".epw", ".gha", ".dll",
 )
 _ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/)")
+NULL_ID = "00000000-0000-0000-0000-000000000000"
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
 class GhxError(Exception):
@@ -56,6 +58,41 @@ class Library:
     @property
     def display_version(self) -> str:
         return self.version or self.assembly_version or ""
+
+
+def assembly_name(lib: Library) -> str:
+    """Simple name of the library's assembly ('GhPython' from 'GhPython, Version=...'), or ''."""
+    return lib.assembly_full_name.split(",", 1)[0].strip()
+
+
+# One library identity, used by the allowlist, --installed, readiness de-duplication and
+# the reports, so they can never disagree. Some .ghx files record a library with the null
+# Id and an empty Name; only the assembly name tells those apart, so the null Id is
+# treated as "no Id" and never matches anything.
+
+def has_id(lib: Library) -> bool:
+    """True if the library's Id is a GUID other than the null GUID."""
+    return bool(_GUID.match(lib.id or "")) and lib.id.lower() != NULL_ID
+
+
+def identity(lib: Library) -> tuple[str, str, str]:
+    """De-duplication key: ('id', id, Name) when the library has an Id, else ('asm', Name, assembly)."""
+    if has_id(lib):
+        return ("id", lib.id.lower(), lib.name)
+    return ("asm", lib.name, assembly_name(lib).lower())
+
+
+def match_keys(lib: Library, assemblies=()) -> set[str]:
+    """Lower-case strings a list entry may use for this library (never '' and never the null Id)."""
+    keys = {lib.name.lower(), assembly_name(lib).lower()} | {a.lower() for a in assemblies}
+    if has_id(lib):
+        keys.add(lib.id.lower())
+    return keys - {""}
+
+
+def display_name(lib: Library) -> str:
+    """Name, else assembly simple name, else Id (never empty unless all three are)."""
+    return lib.name or assembly_name(lib) or lib.id
 
 
 @dataclass

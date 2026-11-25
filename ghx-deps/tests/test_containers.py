@@ -44,7 +44,7 @@ def test_ghz_is_described_not_parsed(tmp_path):
     assert "Grasshopper 2 .ghz" in msg and "Requirements.root" in msg
     assert "did not parse the requirements" in msg and "no plug-in dependencies were read" in msg
     info = ei.value.detail["container"]
-    assert info == {"format": "zip", "entry_count": 3,
+    assert info == {"format": "zip", "entry_count": 3, "entry_count_capped": False,
                     "entries": ["Document.root", "Requirements.root", "Thumbnail.png"],
                     "entries_truncated": False, "requirements_entry": "Requirements.root",
                     "requirements_parsed": False}
