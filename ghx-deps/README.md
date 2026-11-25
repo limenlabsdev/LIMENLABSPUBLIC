@@ -74,7 +74,7 @@ JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, so
 
 The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. Answers over 8 MiB are refused, redirects are followed only within the same server, and only well-formed answers are cached. `--yak-source URL` points at another server; it must be `https://` (plain `http://` is accepted for local mirrors and tests only).
 
-Known limit: for a `.ghz` or other zip, the entry count is capped at 100000 in the report, but Python's `zipfile` still reads the whole central directory into memory. Only run ghx-deps on archives you chose.
+For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record at a time and stops after 100000 file entries, so memory use doesn't grow with the archive. Entry names come from the directory record (UTF-8 when the archive marks them so, otherwise cp437); the Info-ZIP Unicode Path extra field isn't used, so the report is the same on every Python version. A damaged directory is reported as "not a readable zip".
 
 ## What it reads, and what it can't see
 

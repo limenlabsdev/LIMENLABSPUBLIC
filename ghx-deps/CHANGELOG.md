@@ -14,6 +14,7 @@
 - `--yak-cache` must be a writable directory (and must exist with `--yak-offline`); `--yak-max-age` must be a finite number of hours, 0 or more; `--yak-source` must be an `https://` (or `http://`) URL with a host; `--target-rhino` must be 1–99. Bad values exit 2.
 - New readiness status `no_builds` (versions listed, none with a downloadable build). Versions without builds are ignored when classifying. Readiness records gain `assemblies`.
 - `.ghz` / zip error entries gain `container.entry_count_capped`; the message says "at least 100000 entries" when the count was capped.
+- `.ghz` / zip: the central directory is read one record at a time instead of loaded whole, so memory use no longer grows with the number of entries; reading stops after 100000 file entries. An end-record signature inside the zip comment is no longer mistaken for the end record.
 
 ## 0.1.0 (2026-11-15)
 
