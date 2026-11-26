@@ -8,5 +8,6 @@
       ]
     }
   ],
-  "unhashed_object_ids": []
+  "unhashed_object_ids": [],
+  "block_definition_objects_skipped": 0
 }

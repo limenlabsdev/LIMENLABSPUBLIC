@@ -40,9 +40,16 @@ def tags(model):
 
 
 def duplicates(model):
+    """Groups of model objects with identical serialized geometry. Geometry stored inside
+    block definitions cannot be selected in the model, so it is never grouped; it is
+    counted in "block_definition_objects_skipped"."""
     buckets = defaultdict(list)
     unreadable = []
+    skipped = 0
     for obj in model.Objects:
+        if is_block_definition_object(obj):
+            skipped += 1
+            continue
         oid = _rh.object_id(obj.Attributes)
         digest = geometry_hash(obj.Geometry)
         if digest is None:
@@ -51,7 +58,8 @@ def duplicates(model):
             buckets[digest].append(oid)
     return {"groups": [{"sha256": digest, "object_ids": sorted(ids)}
                        for digest, ids in sorted(buckets.items()) if len(ids) > 1],
-            "unhashed_object_ids": sorted(unreadable)}
+            "unhashed_object_ids": sorted(unreadable),
+            "block_definition_objects_skipped": skipped}
 
 
 def _unsupported(command, exc) -> str:
@@ -89,4 +97,5 @@ def tags_cli():
 
 
 def duplicates_cli():
-    return run(duplicates, "Find object IDs with identical serialized geometry.", "3dm-duplicates")
+    return run(duplicates, "Find object IDs with identical serialized geometry "
+               "(geometry inside block definitions is skipped and counted).", "3dm-duplicates")

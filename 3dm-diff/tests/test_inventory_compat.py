@@ -6,7 +6,9 @@ object IDs). The golden JSON files are the commands' output on 8.35.0 before
 the reports were routed through the compatibility shim; every reader must
 reproduce them byte for byte, for a file written by either major.
 inventory_layers.json was regenerated once when 3dm-layers gained the
-"block_definition_objects" key (0 in every row: the fixture has no blocks).
+"block_definition_objects" key (0 in every row: the fixture has no blocks), and
+inventory_duplicates.json once when 3dm-duplicates gained the top-level
+"block_definition_objects_skipped" key (0: same reason).
 """
 
 from pathlib import Path
@@ -84,7 +86,8 @@ def test_reports_on_both_api_shapes(major):
                                         "visible": False, "locked": True, "block_definition_objects": 0}]
     assert inventory.tags(model) == {"document": {"issue": "P01"},
                                      "objects": [{"id": "o1", "name": "A", "values": {"mark": "W1"}}]}
-    assert inventory.duplicates(model) == {"groups": [], "unhashed_object_ids": ["o1"]}
+    assert inventory.duplicates(model) == {"groups": [], "unhashed_object_ids": ["o1"],
+                                           "block_definition_objects_skipped": 0}
 
 
 @pytest.mark.parametrize("major", [8, 9])
