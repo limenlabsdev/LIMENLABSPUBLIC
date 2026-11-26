@@ -39,7 +39,7 @@ Objects: 1 added, 1 removed, 2 changed, 1 unchanged. 2 layer changes; document s
 |---|---|
 | 0 | No differences |
 | 1 | Differences found |
-| 2 | A file could not be read, or the command line was wrong |
+| 2 | A file could not be read, the command line was wrong, or the installed rhino3dm has an API shape this version does not handle (one line on stderr naming the rhino3dm version) |
 
 ### `git diff` for .3dm files
 

@@ -18,6 +18,7 @@
 - Placed blocks are reported as `InstanceReference` on every rhino3dm version (`_rh.geometry_type_name`). rhino3dm 9.x names the class `InstanceReferenceGeometry`, so the same file showed a different object type depending on the installed rhino3dm.
 - Fixed: `3dm-duplicates` grouped geometry stored inside block definitions with model objects, so blocks that share a shape were reported as one "duplicate" group of objects nobody can select in the model. Definition geometry is now skipped and counted in a new top-level key `block_definition_objects_skipped`; `groups` and `unhashed_object_ids` cover model objects only (additive JSON change).
 - `3dm-tags`: rows for tagged geometry stored inside a block definition now carry `"block_definition": true`, so they can be told apart from model objects. Model-object rows are unchanged (additive JSON change).
+- Fixed: if the installed rhino3dm has an API shape `3dm-diff` does not handle, it now prints one line to stderr naming the rhino3dm version and exits 2, like `3dm-layers`. It used to print a traceback and exit 1, which means "differences found".
 - Known issues: see "Known issues (unreleased, on main)" in the [README](README.md#known-issues-unreleased-on-main).
 
 ## 0.1.0 (2026-11-15)

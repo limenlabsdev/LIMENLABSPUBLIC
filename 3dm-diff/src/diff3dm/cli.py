@@ -8,6 +8,7 @@ from typing import Sequence
 
 from . import TOOL_NAME, __version__
 from .diff import diff_snapshots
+from .inventory import _unsupported
 from .report import RHINO3DM_VERSION, render_json, render_markdown, render_textconv
 from .snapshot import ReadError, load_snapshot
 
@@ -21,7 +22,8 @@ examples:
 exit codes (same as diff):
   0  no differences
   1  differences found
-  2  a file could not be read, or the command line was wrong
+  2  a file could not be read, the command line was wrong, or the installed
+     rhino3dm has an API shape this version does not handle
 """
 
 
@@ -57,11 +59,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stderr.write(f"Pass two files: {TOOL_NAME} OLD.3dm NEW.3dm. See {TOOL_NAME} --help.\n")
             return 2
         old, new = (load_snapshot(f) for f in args.files)
+        d = diff_snapshots(old, new, match_geometry=args.match_geometry, ignore=tuple(args.ignore))
+        text = render_json(d) if args.format == "json" else render_markdown(d)
     except ReadError as exc:
         sys.stderr.write(f"Could not read {exc}\n")
         return 2
-    d = diff_snapshots(old, new, match_geometry=args.match_geometry, ignore=tuple(args.ignore))
-    text = render_json(d) if args.format == "json" else render_markdown(d)
+    except Exception as exc:  # unsupported rhino3dm API shape: one line, exit 2 (1 means "differences found")
+        sys.stderr.write(_unsupported(TOOL_NAME, exc) + "\n")
+        return 2
     if args.output:
         with open(args.output, "w", encoding="utf-8") as fh:
             fh.write(text)
