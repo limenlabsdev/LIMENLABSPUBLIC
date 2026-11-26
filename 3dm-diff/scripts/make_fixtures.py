@@ -40,6 +40,14 @@ def box_brep(bb):
     return r.Brep.CreateFromBox(r.Box(bb))
 
 
+def set_string(m, key, value) -> None:
+    """Document user text: 9.x has Strings.SetString only, 8.x has item assignment only."""
+    if hasattr(m.Strings, "SetString"):
+        m.Strings.SetString(key, value)
+    else:
+        m.Strings[key] = value
+
+
 def _can_set_units() -> bool:
     try:
         r.File3dm().Settings.ModelUnitSystem = r.UnitSystem.Millimeters
@@ -101,8 +109,8 @@ def revision(rev: int):
     m.Settings.ModelUnitSystem = r.UnitSystem.Millimeters
     m.Settings.ModelAbsoluteTolerance = 0.01 if rev == 1 else 0.001       # tolerance tightened
     set_angle_tolerance_degrees(m.Settings, 1.0)
-    m.Strings["project"] = "Synthetic test tower"
-    m.Strings["issue"] = "P01" if rev == 1 else "P02"                     # document text changed
+    set_string(m, "project", "Synthetic test tower")
+    set_string(m, "issue", "P01" if rev == 1 else "P02")                    # document text changed
     wall = _layer(m, L_WALL, "A-WALL", (200, 0, 0, 255))
     door = _layer(m, L_DOOR, "A-DOOR" if rev == 1 else "A-DOOR-INT")     # layer renamed
     if rev == 1:

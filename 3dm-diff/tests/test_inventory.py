@@ -2,11 +2,12 @@ import rhino3dm as r
 
 from diff3dm.inventory import duplicates, layers, tags
 from diff3dm.snapshot import read_model
+from make_fixtures import set_string  # scripts/ is on sys.path (conftest.py)
 
 
 def test_saved_model_reports(tmp_path):
     model = r.File3dm()
-    model.Strings["issue"] = "P01"
+    set_string(model, "issue", "P01")
     for name in ("Walls", "Grid", "Empty"):
         layer = r.Layer()
         layer.Name = name
