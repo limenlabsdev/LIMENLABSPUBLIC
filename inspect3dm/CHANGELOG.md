@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (work in progress on branch `rhino9-compat`; not released)
+## Unreleased (on main; not released)
 
 Changed
 - rhino3dm 9.x readiness: every rhino3dm call that changed shape in 9.x goes through a small feature-detecting module (`_rh.py`). The dependency pin stays `rhino3dm>=8,<9`; 9.x is pre-release.
@@ -14,7 +14,7 @@ Added
 Tests
 - Fake-based tests for both API shapes; fixture script works under rhino3dm 8 and 9. `INSPECT3DM_FIXTURES=<folder>` runs the suite on fixtures built earlier (rhino3dm 9.2.0b0/b1 cannot set `ModelUnitSystem` from Python).
 - Committed fixture `tests/data/line_v9.3dm` (one line, archive version 90, written by rhino3dm 9.2.0b1 with `scripts/make_v9_fixture.py`) so the rhino3dm 8 run exercises a Rhino 9 archive. Not a file saved by Rhino 9 itself.
-- Test run, synthetic fixtures: rhino3dm 8.35.0 169 passed; rhino3dm 9.2.0b1 165 passed, 4 skipped (unit-setter and README-sample tests).
+- The test suite passes with rhino3dm 8.35.0 and with the 9.2.0b2 pre-release on Linux (synthetic fixtures; under 9.x one test, the README sample-output check, is skipped). This is automated testing of the Python library only; Rhino 9 itself has not been checked.
 
 Fixed
 - Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so a file with one placed block whose definition holds one curve reported "2 objects"; it now reports "1 object". The definition geometry is counted separately: a new JSON key `block_definition_objects` (additive; `object_count` keeps its name) and, when it is not zero, a separate Markdown line. Rules still check definition geometry, as before.
@@ -22,6 +22,9 @@ Fixed
 - Mesh checks read vertex positions in double precision (`Vertices.ToPoint3dArray()`). `Vertices[i]` returns the float32 copy, so `mesh_non_manifold` could merge distinct vertices of a mesh far from the origin and miscount shared edges.
 - Object types in findings come from `_rh.geometry_type_name`, so a placed block is `InstanceReference` on rhino3dm 8.x and 9.x (9.x names the class `InstanceReferenceGeometry`).
 - `mesh_not_closed` no longer uses openNURBS `Mesh.IsClosed`, which disagreed between rhino3dm 8.35 (not closed) and 9.2 (closed) for a closed mesh with one extra face folded back over an edge. "Closed" is now computed from the same position-merged edge counts as `mesh_non_manifold`: every edge used by exactly two faces. Same finding id and message. Two faces with the same corners in opposite order count as closed (openNURBS says not closed); `mesh_duplicate_faces` reports them. An exception while counting edges gives one `tool_error` `info` finding instead of a crash.
+
+Known issues
+- See "Known issues (unreleased, on main)" in the [README](README.md#known-issues-unreleased-on-main).
 
 ## 0.2.0 (2026-11-15)
 

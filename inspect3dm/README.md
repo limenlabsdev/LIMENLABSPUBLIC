@@ -71,7 +71,15 @@ Next steps in Rhino: Check, SelBadObjects.
 Validity is checked with openNURBS (via rhino3dm) and may differ from Rhino's Check command. This report does not repair models and is not a substitute for Check or for your own review.
 ```
 
-The report starts with one summary line, then the tool line, then each file's settings and a findings table (errors first). When there are validity or mesh findings, one line points to the matching Rhino commands. Those are pointers; `3dm-inspect` does not run them:
+The report starts with one summary line, then the tool line, then each file's settings and a findings table (errors first). The "File format" line says which Rhino version wrote the file; it is read from the file header, so it also appears for a file that could not be read in full. If the model has block definitions, a line after the status line counts the geometry stored inside them separately, for example:
+
+```text
+Status: pass. 0 errors, 0 warnings. 2 objects, 1 layer.
+
+Block definitions contain 3 objects (not counted above; rules still check them).
+```
+
+The object count covers model objects only: a placed block is one object, however much geometry its definition holds. Rules still check the geometry inside definitions. When there are validity or mesh findings, one line points to the matching Rhino commands. Those are pointers; `3dm-inspect` does not run them:
 
 - Validity findings: `Check`, `SelBadObjects`.
 - Mesh findings: `CheckMesh`, `MeshRepair`.
@@ -113,9 +121,23 @@ An empty folder exits 2, so CI cannot pass when nothing was inspected:
 No .3dm files found in 'exports/'. Check the path, or pass a .3dm file directly.
 ```
 
+### Informational findings (unreleased, on main)
+
+Some findings have severity `info` and appear in the table as `Info` rows. They never count as errors or warnings, never change the run result, and never change the exit code (with any `--fail-on`):
+
+- `archive_newer_than_reader`: the file was written by a newer Rhino than the installed `rhino3dm` (for example a Rhino 9 file read with rhino3dm 8.35.0): "This is a Rhino 9 file (archive version 90), read with rhino3dm 8.35.0. Objects or data types added in Rhino 9 may be skipped or misread, so they may not have been checked."
+- `tool_error`: a check could not be evaluated on an object with the installed `rhino3dm` (for example "Could not evaluate validity for this object (AttributeError); it was not checked. Please report this case with your rhino3dm version."). That object was not checked by that rule. Because `info` findings do not fail a run, a CI run can pass with `tool_error` findings; check for them if you gate on the result.
+
 ### JSON fields
 
-Every run has `tool` (`3dm-inspect`), `tool_version`, `rhino3dm_version`, `profile`, `fail_on`, `generated_at`, `validation_basis` (`openNURBS via rhino3dm; may differ from Rhino Check`), `summary` (`result` is one of `pass`, `fail`, `report`, `incomplete`; also `exit_code`, file counts, `errors`, `warnings`), and `files`. Each file has `path`, `status` (`pass`, `fail`, or `unreadable`), units and tolerances (raw values plus `*_display` strings in model units and degrees), `summary`, `findings`, and `next_steps` when there is a Rhino command to point to. An unreadable file has a `message` instead of settings. Each finding has `severity` (`error` or `warning`), `rule`, `object_id`, `object_type`, `layer`, and `message`. Findings from the v0.2 `short_edges` and `extents` rules also have `measured` and `threshold` (in model units), `units`, and `certainty` (`certain`, `uncertain`, or `near_threshold`); other findings are unchanged from v0.1.
+Every run has `tool` (`3dm-inspect`), `tool_version`, `rhino3dm_version`, `profile`, `fail_on`, `generated_at`, `validation_basis` (`openNURBS via rhino3dm; may differ from Rhino Check`), `summary` (`result` is one of `pass`, `fail`, `report`, `incomplete`; also `exit_code`, file counts, `errors`, `warnings`), and `files`. Each file has `path`, `status` (`pass`, `fail`, or `unreadable`), units and tolerances (raw values plus `*_display` strings in model units and degrees), `summary`, `findings`, and `next_steps` when there is a Rhino command to point to. An unreadable file has a `message` instead of settings. Each finding has `severity` (`error`, `warning`, or `info`), `rule`, `object_id`, `object_type`, `layer`, and `message`. Findings from the v0.2 `short_edges` and `extents` rules also have `measured` and `threshold` (in model units), `units`, and `certainty` (`certain`, `uncertain`, or `near_threshold`); other findings are unchanged from v0.1.
+
+Unreleased changes on main (JSON `schema_version` `"1.1"`; additive only, no field was removed or renamed; v0.2.0 reports have no `schema_version` field and count as 1.0):
+
+- Top-level `schema_version`.
+- Per file, a `file` block: `archive_version` (the 3dm archive version, e.g. `80`), `rhino_version` (e.g. `8`), `created_by` and `last_edited_by` (empty strings when the file does not record them). Present for unreadable files too when the header could be read.
+- Per file, `block_definition_objects`: geometry stored inside block definitions, not included in `object_count`.
+- `info` findings (`archive_newer_than_reader`, `tool_error`) have `object_id`, `object_type` and `layer` set to `null` when they are not about one object.
 
 Repeated runs on the same files and profile give identical JSON except `generated_at`.
 
@@ -188,7 +210,7 @@ include_curves = false     # only Brep edges; loose curves are not sent to Revit
 severity = "error"         # make stray far-away objects fail the CI gate
 ```
 
-Not checked yet: meshes (Revit handles them separately), SubD, block instances (geometry inside block definitions is not inspected), and Revit's limits on very large or very small solids. If you can open a model in both Rhino and Revit and compare the results, please report them in an issue.
+Not checked yet: meshes (Revit handles them separately), SubD, block instances (placed blocks are not expanded: geometry inside a block definition is checked once, where the definition stores it, not at each placed instance, so `extents` does not see where instances are placed), and Revit's limits on very large or very small solids. If you can open a model in both Rhino and Revit and compare the results, please report them in an issue.
 
 Sources (accessed 2026-11-13 and 2026-11-15):
 - Autodesk, About the Maximum Distance Limit: https://help.autodesk.com/cloudhelp/2027/ENU/Revit-Troubleshooting/files/GUID-3F79BF5A-F051-49F3-951E-D3E86F51BECC.htm
@@ -234,6 +256,15 @@ flag_objects_on_default_layer = true
 ```
 
 The built-in profiles are in [src/inspect3dm/profiles/](src/inspect3dm/profiles/) and list every key. A profile with a typo, an unknown key, a bad regular expression, a minimum above its maximum, or invalid TOML stops the run with a specific message and exit 2.
+
+## rhino3dm 9 (unreleased, on main)
+
+The dependency pin is still `rhino3dm>=8,<9`, and the released v0.2.0 does not support rhino3dm 9. On main, every `rhino3dm` call whose shape changed in 9.x goes through one feature-detecting module, and the test suite passes with `rhino3dm` 9.2.0b2 (a pre-release) on Linux, as well as with 8.35.0. That is automated testing of the Python library only: no file saved by Rhino 9 itself has been checked, and results have not been compared with the Rhino application. Reports under 9.x can differ from 8.x: for example, a Rhino 9 file read with 9.x gets no `archive_newer_than_reader` finding.
+
+### Known issues (unreleased, on main)
+
+- A file whose header has been damaged to an archive version that no Rhino writes (for example 99) can be read as an almost empty model and reported as `pass` with 0 objects, exit 0.
+- For a very short unreadable file (header only), the JSON `file` block has `archive_version` `null` under rhino3dm 8.x but a value under 9.x, and only 9.x prints the "File format" line.
 
 ## Report issues and license
 
