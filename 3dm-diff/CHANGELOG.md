@@ -6,6 +6,8 @@
 - Fixed: document user text was silently read as empty under rhino3dm 9.2 (the string table has no `len`/indexing there). Errors reading document text are no longer swallowed.
 - Archive provenance: the Markdown header shows each file's Rhino version (`Old: a.3dm (Rhino 8 file, archive version 80)`), and a `Note:` line appears when a file is newer than the installed rhino3dm. JSON gains `old_file` / `new_file` blocks, `notes`, and `schema_version` `"1.1"` (additive only). Notes never change the exit code. `--textconv` output is unchanged.
 - A same-content Rhino 8 and Rhino 9 archive of one line diff as identical (geometry hashes match across archive versions on this sample; `tests/data/line_v9.3dm`, written by rhino3dm 9.2.0b1).
+- `3dm-layers`, `3dm-tags` and `3dm-duplicates` read layer flags, object IDs and document text through `_rh.py`, so they run under rhino3dm 9.x. Their JSON output is unchanged (golden files in `tests/data/`, checked for a file written by rhino3dm 8 and one written by rhino3dm 9). If the installed rhino3dm has an API shape these commands do not handle, they print one line to stderr naming the command and the rhino3dm version and exit 2, instead of a traceback.
+- A guard test fails if code outside `_rh.py` uses one of the rhino3dm calls that changed shape in 9.x.
 - `DIFF3DM_FIXTURES=<folder>` runs the suite on prebuilt fixtures. Test run: rhino3dm 8.35.0 and 9.2.0b1 both 31 passed (9.x on fixtures built under 8.35).
 
 ## 0.1.0 (2026-11-15)

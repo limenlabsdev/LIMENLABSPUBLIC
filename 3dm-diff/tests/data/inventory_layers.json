@@ -1,0 +1,42 @@
+[
+  {
+    "id": "55a6abc4-34a8-5a52-8f23-64be3bdd8a23",
+    "index": 0,
+    "path": "Walls",
+    "objects": 1,
+    "visible": true,
+    "locked": false
+  },
+  {
+    "id": "ba7a82e1-ff40-553a-b3ee-57b6c45b3337",
+    "index": 1,
+    "path": "Grid",
+    "objects": 1,
+    "visible": false,
+    "locked": false
+  },
+  {
+    "id": "a3fcf81c-0f85-5572-a40b-392886c59547",
+    "index": 2,
+    "path": "Locked",
+    "objects": 1,
+    "visible": true,
+    "locked": true
+  },
+  {
+    "id": "b2a4e472-1304-5d63-8c20-f9cf2456569f",
+    "index": 3,
+    "path": "Empty",
+    "objects": 0,
+    "visible": true,
+    "locked": false
+  },
+  {
+    "id": "dc6848d8-6b9a-5de5-80d3-54087824784c",
+    "index": 4,
+    "path": "Walls::Doors",
+    "objects": 1,
+    "visible": true,
+    "locked": false
+  }
+]

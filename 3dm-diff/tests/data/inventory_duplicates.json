@@ -1,0 +1,12 @@
+{
+  "groups": [
+    {
+      "sha256": "29eb1af4cf173105eb015335e096a8ef3d8367b3fea351e10cd68e7a3d60ff41",
+      "object_ids": [
+        "0dc2481f-7454-5553-8e7f-aabda2259765",
+        "a0a3f568-69d7-5b72-a322-a7de4761087f"
+      ]
+    }
+  ],
+  "unhashed_object_ids": []
+}

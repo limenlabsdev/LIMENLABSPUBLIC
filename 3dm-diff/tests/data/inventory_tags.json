@@ -1,0 +1,23 @@
+{
+  "document": {
+    "project": "Synthetic handoff",
+    "issue": "P01"
+  },
+  "objects": [
+    {
+      "id": "0dc2481f-7454-5553-8e7f-aabda2259765",
+      "name": "P1",
+      "values": {
+        "mark": "W1"
+      }
+    },
+    {
+      "id": "aca5da98-3877-5633-b5a1-d698b0768897",
+      "name": "L1",
+      "values": {
+        "fire": "30",
+        "mark": "D1"
+      }
+    }
+  ]
+}
