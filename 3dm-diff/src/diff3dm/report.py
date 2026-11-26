@@ -64,7 +64,8 @@ def _file_block(s: Snapshot) -> dict[str, Any]:
 def summary_line(d: Diff) -> str:
     c = d.counts()
     if d.is_empty:
-        return f"No differences. {c['objects_unchanged']} objects unchanged."
+        n = c["objects_unchanged"]
+        return f"No differences. {n} object{'' if n == 1 else 's'} unchanged."
     parts = [f"{c['objects_added']} added", f"{c['objects_removed']} removed", f"{c['objects_changed']} changed"]
     if c["objects_reidentified"]:
         parts.append(f"{c['objects_reidentified']} re-identified")

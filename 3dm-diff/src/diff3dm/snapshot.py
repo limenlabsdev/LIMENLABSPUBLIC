@@ -117,14 +117,21 @@ class Snapshot:
 def read_model(path: str) -> rhino3dm.File3dm:
     p = Path(path)
     if not p.exists():
-        raise ReadError(f"'{path}' does not exist. Check the path.")
+        raise ReadError(f"'{path}': the file does not exist. Check the path.")
     if p.is_dir():
-        raise ReadError(f"'{path}' is a folder. Pass a .3dm file.")
-    if p.stat().st_size == 0:
-        raise ReadError(f"'{path}' is empty (0 bytes).")
+        raise ReadError(f"'{path}': it is a folder, not a file. Pass a .3dm file.")
+    try:
+        with open(p, "rb") as fh:
+            head = fh.read(32)
+    except PermissionError:
+        raise ReadError(f"'{path}': permission denied. Check the file permissions.") from None
+    except OSError as exc:
+        raise ReadError(f"'{path}': {exc.strerror or 'the file could not be opened'}. Check the path.") from None
+    if not head:
+        raise ReadError(f"'{path}': the file is empty (0 bytes). Check that the export completed.")
     model = _rh.read_model(rhino3dm, str(p))
     if model is None:
-        raise ReadError(f"'{path}' is not a readable .3dm file (or is truncated).")
+        raise ReadError(f"'{path}': the file is not a valid 3DM (or is truncated). Check that it opens in Rhino.")
 
     return model
 

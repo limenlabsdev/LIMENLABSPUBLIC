@@ -91,7 +91,7 @@ def test_read_errors(tmp_path):
         load_snapshot(str(empty))
     junk = tmp_path / "j.3dm"
     junk.write_bytes(b"not a model at all")
-    with pytest.raises(ReadError, match="not a readable"):
+    with pytest.raises(ReadError, match="not a valid 3DM"):
         load_snapshot(str(junk))
     with pytest.raises(ReadError, match="is a folder"):
         load_snapshot(str(tmp_path))

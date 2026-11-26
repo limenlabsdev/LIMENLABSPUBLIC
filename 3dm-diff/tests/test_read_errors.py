@@ -1,8 +1,7 @@
 """Input validation and error recovery.
 
 Every bad input must exit 2 with one plain-language line on stderr and no traceback.
-Two known defects are recorded as strict xfails; fixing them turns
-these tests into unexpected passes, which fails the run until the marker is removed."""
+The read-error message is a sentence, and a permission problem is named as such."""
 
 import os
 from pathlib import Path
@@ -68,14 +67,12 @@ def test_same_file_is_no_difference(run):
     assert code == 0
 
 
-@pytest.mark.xfail(strict=True, reason="message reads \"Could not read 'x' is empty\" (missing ': the file')")
 def test_error_message_is_a_sentence(run, bad):
     _, _, err = run(bad["empty"], GOOD)
     assert f"Could not read '{bad['empty']}': " in err
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root can read mode-000 files")
-@pytest.mark.xfail(strict=True, reason="permission denied is reported as 'not a readable .3dm file (or is truncated)'")
 def test_permission_denied_is_named(run, tmp_path):
     p = tmp_path / "locked.3dm"
     p.write_bytes(GOOD.read_bytes())
@@ -85,3 +82,12 @@ def test_permission_denied_is_named(run, tmp_path):
     finally:
         p.chmod(0o644)
     assert code == 2 and "permission" in err.replace(str(p), "").lower()  # tmp_path contains the test name
+
+
+@pytest.mark.parametrize("n, text", [(0, "0 objects"), (1, "1 object unchanged"), (2, "2 objects")])
+def test_no_differences_summary_counts_objects_correctly(n, text):
+    from types import SimpleNamespace
+    from diff3dm.diff import Diff
+    from diff3dm.report import summary_line
+    d = Diff(old=SimpleNamespace(), new=SimpleNamespace(), unchanged_objects=n)
+    assert summary_line(d) == f"No differences. {text}" + ("" if n == 1 else " unchanged") + "."
