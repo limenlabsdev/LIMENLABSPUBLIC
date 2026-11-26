@@ -17,6 +17,7 @@
 - `3dm-layers`: `objects` counts model objects only. Geometry stored inside block definitions is counted in a new per-row key `block_definition_objects`, so a layer used only inside a block now shows `"objects": 0, "block_definition_objects": 1` instead of `"objects": 1`.
 - Placed blocks are reported as `InstanceReference` on every rhino3dm version (`_rh.geometry_type_name`). rhino3dm 9.x names the class `InstanceReferenceGeometry`, so the same file showed a different object type depending on the installed rhino3dm.
 - Fixed: `3dm-duplicates` grouped geometry stored inside block definitions with model objects, so blocks that share a shape were reported as one "duplicate" group of objects nobody can select in the model. Definition geometry is now skipped and counted in a new top-level key `block_definition_objects_skipped`; `groups` and `unhashed_object_ids` cover model objects only (additive JSON change).
+- `3dm-tags`: rows for tagged geometry stored inside a block definition now carry `"block_definition": true`, so they can be told apart from model objects. Model-object rows are unchanged (additive JSON change).
 - Known issues: see "Known issues (unreleased, on main)" in the [README](README.md#known-issues-unreleased-on-main).
 
 ## 0.1.0 (2026-11-15)

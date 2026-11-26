@@ -29,13 +29,18 @@ def layers(model):
 
 
 def tags(model):
+    """Document user text and tagged objects. Rows for geometry stored inside a block
+    definition carry "block_definition": true; model-object rows are unchanged."""
     document = dict(_rh.document_strings(model))
     objects = []
     for obj in model.Objects:
         attrs = obj.Attributes
         values = dict(attrs.GetUserStrings() or ())
         if values:
-            objects.append({"id": _rh.object_id(attrs), "name": attrs.Name or "", "values": values})
+            row = {"id": _rh.object_id(attrs), "name": attrs.Name or "", "values": values}
+            if is_block_definition_object(obj):
+                row["block_definition"] = True
+            objects.append(row)
     return {"document": document, "objects": objects}
 
 

@@ -69,3 +69,12 @@ def test_duplicates_still_groups_model_objects_next_to_blocks(tmp_path):
     result = duplicates(model)
     assert [g["object_ids"] for g in result["groups"]] == [sorted(ids["model"])]
     assert result["block_definition_objects_skipped"] == 2
+
+
+def test_tags_marks_definition_geometry(tmp_path):
+    model, ids = _model(tmp_path, definitions=1, model_copies=1)
+    rows = {row["id"]: row for row in tags(model)["objects"]}
+    assert rows[ids["definition"][0]] == {"id": ids["definition"][0], "name": "defcurve",
+                                          "values": {"k": "inside-definition"}, "block_definition": True}
+    # model objects keep the 1.0 row shape (no new key), so existing output is unchanged
+    assert rows[ids["model"][0]] == {"id": ids["model"][0], "name": "modelcurve", "values": {"k": "model"}}
