@@ -32,14 +32,22 @@ def position_ids(points: Sequence[Point]) -> list[int]:
     return [seen.setdefault(tuple(p), len(seen)) for p in points]  # type: ignore[arg-type]
 
 
-def max_faces_per_edge(points: Sequence[Point], faces: Sequence[Face]) -> int:
-    """Largest number of faces that share one edge (vertices merged by position)."""
+def edge_face_counts(points: Sequence[Point], faces: Sequence[Face]) -> dict[tuple[int, int], int]:
+    """Number of face uses of every undirected edge, with vertices merged by exact position.
+
+    Each in-range face walks its corner ring (3 or 4 corners). A step between two
+    corners at the same position is a zero-length edge and is skipped, so a quad
+    with one zero-length edge counts as the triangle it really is, and a face whose
+    corners are all at one position adds nothing. A face that folds back over an
+    edge, e.g. (a, b, b), uses that edge twice. Out-of-range faces are skipped (the
+    validity rule reports them).
+    """
     pid = position_ids(points)
     n = len(points)
     counts: dict[tuple[int, int], int] = {}
     for face in faces:
         if not in_range(face, n):
-            continue  # left to the validity rule
+            continue
         r = [pid[i] for i in ring(face)]
         for j in range(len(r)):
             u, w = r[j], r[(j + 1) % len(r)]
@@ -47,7 +55,30 @@ def max_faces_per_edge(points: Sequence[Point], faces: Sequence[Face]) -> int:
                 continue
             e = (u, w) if u < w else (w, u)
             counts[e] = counts.get(e, 0) + 1
-    return max(counts.values(), default=0)
+    return counts
+
+
+def max_faces_per_edge(points: Sequence[Point], faces: Sequence[Face]) -> int:
+    """Largest number of faces that share one edge (vertices merged by position)."""
+    return max(edge_face_counts(points, faces).values(), default=0)
+
+
+def closed_from_counts(counts: dict[tuple[int, int], int]) -> bool:
+    """True when there is at least one edge and every edge is used by exactly two faces."""
+    return bool(counts) and all(c == 2 for c in counts.values())
+
+
+def is_closed(points: Sequence[Point], faces: Sequence[Face]) -> bool:
+    """Closed (watertight) test that does not depend on the rhino3dm version.
+
+    Closed means every undirected edge, with vertices merged by exact position,
+    is used by exactly two faces (see edge_face_counts for zero-length and folded
+    edges). An edge with one face is naked; an edge with three or more faces is
+    non-manifold, and such a mesh is not closed either. A mesh with no edges is
+    not closed. Two faces with the same corners in opposite order make a closed,
+    zero-volume shell; the duplicate-face rule reports them.
+    """
+    return closed_from_counts(edge_face_counts(points, faces))
 
 
 def relative_area(p: Point, q: Point, s: Point) -> float:

@@ -384,13 +384,24 @@ def _check_mesh(rows, rules, tolerance: float = 0.0, unit: str = "") -> list[Fin
             short_limit = _short_edge_limit(rules, tolerance, unit)
             if short_limit[0] is None:
                 out.append(Finding("info", "mesh_short_edges_skipped", short_limit[1]))
-        if rules.get("require_closed", True) and not geom.IsClosed:
-            out.append(Finding(sev, "mesh_not_closed", "Mesh is not closed (it has naked edges).", oid, otype, layer))
-        if rules.get("require_manifold", True):
-            if max_faces_per_edge(geom) > 2:
-                out.append(Finding(sev, "mesh_non_manifold",
-                                   "Mesh is non-manifold (an edge is shared by more than two faces).",
-                                   oid, otype, layer))
+        want_closed = rules.get("require_closed", True)
+        want_manifold = rules.get("require_manifold", True)
+        if want_closed or want_manifold:
+            # Computed in Python from position-merged edge counts, not Mesh.IsClosed /
+            # IsManifold, which give different answers across rhino3dm versions for the
+            # same degenerate mesh. Not capped by max_faces (O(F)).
+            try:
+                counts = mesh_checks.edge_face_counts(*_rh.mesh_arrays(geom))
+            except Exception as exc:
+                out.append(_tool_error("the closed and manifold checks", exc, oid, otype, layer))
+            else:
+                if want_closed and not mesh_checks.closed_from_counts(counts):
+                    out.append(Finding(sev, "mesh_not_closed", "Mesh is not closed (it has naked edges).",
+                                       oid, otype, layer))
+                if want_manifold and max(counts.values(), default=0) > 2:
+                    out.append(Finding(sev, "mesh_non_manifold",
+                                       "Mesh is non-manifold (an edge is shared by more than two faces).",
+                                       oid, otype, layer))
         out += _check_mesh_faces(geom, rules, oid, otype, layer, short_limit, unit)
     return out
 

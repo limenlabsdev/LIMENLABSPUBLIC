@@ -20,6 +20,7 @@ Fixed
 - Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so a file with one placed block whose definition holds one curve reported "2 objects"; it now reports "1 object". The definition geometry is counted separately: a new JSON key `block_definition_objects` (additive; `object_count` keeps its name) and, when it is not zero, a separate Markdown line. Rules still check definition geometry, as before.
 
 - Mesh checks read vertex positions in double precision (`Vertices.ToPoint3dArray()`). `Vertices[i]` returns the float32 copy, so `mesh_non_manifold` could merge distinct vertices of a mesh far from the origin and miscount shared edges.
+- `mesh_not_closed` no longer uses openNURBS `Mesh.IsClosed`, which disagreed between rhino3dm 8.35 (not closed) and 9.2 (closed) for a closed mesh with one extra face folded back over an edge. "Closed" is now computed from the same position-merged edge counts as `mesh_non_manifold`: every edge used by exactly two faces. Same finding id and message. Two faces with the same corners in opposite order count as closed (openNURBS says not closed); `mesh_duplicate_faces` reports them. An exception while counting edges gives one `tool_error` `info` finding instead of a crash.
 
 ## 0.2.0 (2026-11-15)
 
