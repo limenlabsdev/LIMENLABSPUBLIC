@@ -107,8 +107,6 @@ object InsideBlockOnly LineCurve a5922a47-28b5-7247-b467-450f628e2e02 geom=86c0c
 
 ### Known issues (unreleased, on main)
 
-- Object type names come from `rhino3dm` and differ between majors: a block instance is `InstanceReference` under rhino3dm 8.x and `InstanceReferenceGeometry` under 9.x. A `--textconv` output made with one major therefore differs from one made with the other on every block-instance line.
-- A file that cannot be read gives a malformed message, `Could not read 'x.3dm' is not a readable .3dm file (or is truncated).`, and the same message is shown when the file exists but cannot be opened for permission reasons. The exit code (2) is correct.
 - `3dm-duplicates` and `3dm-tags` do not yet separate block-definition geometry: identical geometry inside a definition and in the model is grouped together as duplicates, and user text on definition geometry is listed like a model object.
 - A file whose header has been damaged to an archive version that no Rhino writes (for example 99) can be read as an almost empty model, with a placeholder layer whose ID changes on every read.
 

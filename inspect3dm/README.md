@@ -127,17 +127,25 @@ Some findings have severity `info` and appear in the table as `Info` rows. They 
 
 - `archive_newer_than_reader`: the file was written by a newer Rhino than the installed `rhino3dm` (for example a Rhino 9 file read with rhino3dm 8.35.0): "This is a Rhino 9 file (archive version 90), read with rhino3dm 8.35.0. Objects or data types added in Rhino 9 may be skipped or misread, so they may not have been checked."
 - `tool_error`: a check could not be evaluated on an object with the installed `rhino3dm` (for example "Could not evaluate validity for this object (AttributeError); it was not checked. Please report this case with your rhino3dm version."). That object was not checked by that rule. Because `info` findings do not fail a run, a CI run can pass with `tool_error` findings; check for them if you gate on the result.
+- `mesh_checks_skipped` (mesh rules on): a mesh has more faces than `[rules.mesh] max_faces` (default 1,000,000), so the degenerate-face, duplicate-face and short-edge checks were not run on it. The closed and non-manifold checks still run. JSON `count` is the mesh's face count.
+- `mesh_short_edges_skipped` (mesh rules on): `mesh_short_edges` could not run for the whole file, because the model absolute tolerance is 0 or unset, or because `short_edge_length_mm` is set and the model has no units, unset units, or custom units. Reported once per file, not per mesh, with `object_id`, `object_type` and `layer` `null`.
+
+With `--fail-on error` or `warning`, these skips do not fail a run. If your gate relies on the mesh checks, also fail on `mesh_checks_skipped`, `mesh_short_edges_skipped` and `tool_error` in the JSON.
 
 ### JSON fields
 
 Every run has `tool` (`3dm-inspect`), `tool_version`, `rhino3dm_version`, `profile`, `fail_on`, `generated_at`, `validation_basis` (`openNURBS via rhino3dm; may differ from Rhino Check`), `summary` (`result` is one of `pass`, `fail`, `report`, `incomplete`; also `exit_code`, file counts, `errors`, `warnings`), and `files`. Each file has `path`, `status` (`pass`, `fail`, or `unreadable`), units and tolerances (raw values plus `*_display` strings in model units and degrees), `summary`, `findings`, and `next_steps` when there is a Rhino command to point to. An unreadable file has a `message` instead of settings. Each finding has `severity` (`error`, `warning`, or `info`), `rule`, `object_id`, `object_type`, `layer`, and `message`. Findings from the v0.2 `short_edges` and `extents` rules also have `measured` and `threshold` (in model units), `units`, and `certainty` (`certain`, `uncertain`, or `near_threshold`); other findings are unchanged from v0.1.
 
-Unreleased changes on main (JSON `schema_version` `"1.1"`; additive only, no field was removed or renamed; v0.2.0 reports have no `schema_version` field and count as 1.0):
+Unreleased changes on main (JSON `schema_version` `"1.2"`; additive only, no field was removed or renamed; v0.2.0 reports have no `schema_version` field and count as 1.0):
 
 - Top-level `schema_version`.
 - Per file, a `file` block: `archive_version` (the 3dm archive version, e.g. `80`), `rhino_version` (e.g. `8`), `created_by` and `last_edited_by` (empty strings when the file does not record them). Present for unreadable files too when the header could be read.
 - Per file, `block_definition_objects`: geometry stored inside block definitions, not included in `object_count`.
-- `info` findings (`archive_newer_than_reader`, `tool_error`) have `object_id`, `object_type` and `layer` set to `null` when they are not about one object.
+- `info` findings (`archive_newer_than_reader`, `tool_error`, `mesh_short_edges_skipped`) have `object_id`, `object_type` and `layer` set to `null` when they are not about one object.
+- Schema 1.2: findings from the mesh face checks may carry `count` (how many faces or edges in that mesh have the problem) and `faces` (up to 10 face indices, in face order). `mesh_degenerate_faces` and `mesh_duplicate_faces` have `certainty` (`certain`), `count` and `faces`; `mesh_short_edges` has `measured` (the shortest edge), `threshold`, `units`, `certainty` and `count`, but no `faces`; `mesh_checks_skipped` has `count` (the face count). `mesh_not_closed` and `mesh_non_manifold` are unchanged. Keys that do not apply are left out rather than set to `null`.
+- Five new rule ids can appear in `rule`: `mesh_degenerate_faces`, `mesh_duplicate_faces`, `mesh_short_edges` and the `info` rules `mesh_checks_skipped` and `mesh_short_edges_skipped`. They are only produced when `[rules.mesh]` is enabled (the `strict` profile, or a profile that turns it on).
+
+If you read these reports in a script: read `schema_version` as "1.0 when missing", accept any 1.x, and ignore keys you do not know. A consumer written for 1.0 or 1.1 that does this keeps working; one that checks `schema_version == "1.1"` exactly, or that rejects unknown rule ids or keys, has to be updated. `summary.errors`, `summary.warnings`, `summary.result` and the exit code still count only `error` and `warning` findings.
 
 Repeated runs on the same files and profile give identical JSON except `generated_at`.
 
@@ -161,7 +169,7 @@ Repeated runs on the same files and profile give identical JSON except `generate
 |---|---|---|---|---|---|
 | `validity` | `validity` | error | on | on | on |
 | `document` | `units`, `tolerance_range`, `angle_tolerance_range` | warning | on | on | on (units: error; tolerance: warning) |
-| `mesh` | `mesh_not_closed`, `mesh_non_manifold`, `mesh_degenerate_faces`, `mesh_duplicate_faces`, `mesh_short_edges` (info `mesh_checks_skipped` above `max_faces`) | warning (error in strict) | off | on | off |
+| `mesh` | `mesh_not_closed`, `mesh_non_manifold`, `mesh_degenerate_faces`, `mesh_duplicate_faces`, `mesh_short_edges` (info `mesh_checks_skipped` above `max_faces`) | warning (error in strict); `mesh_short_edges` warning in every profile | off | on | off |
 | `layers` | `layer_name`, `empty_layer`, `object_without_layer`, `object_on_default_layer` | warning | on (default-layer check off) | on (default-layer check on) | on (default-layer check off) |
 | `short_edges` (v0.2) | `short_edges`, `short_edges_unmeasured` | error | off | off | on |
 | `extents` (v0.2) | `extents` | warning | off | off | on |
@@ -170,11 +178,100 @@ When `short_edges` or `extents` is on and the model has no units (or custom unit
 
 - **validity**: openNURBS `IsValidWithLog` on every object; the openNURBS message is reported unedited, with object ID, type, and layer full path.
 - **document**: warns when units are none or unset, or not in `allowed_units`; when absolute tolerance is outside `absolute_tolerance_min`–`absolute_tolerance_max` (default 0.0001–0.01, in model units, following McNeel forum guidance); and when angle tolerance (in degrees) is outside an optional range.
-- **mesh**: `Mesh` objects only. "Not closed" means some edge is not shared by exactly two faces, counted with vertices merged by identical position (an edge with one face is naked; three or more is non-manifold); zero-length edges are ignored and a face folded back over an edge, such as (a, b, b), uses that edge twice. It is computed in Python rather than with openNURBS `IsClosed`, which gave different answers on rhino3dm 8.35 and 9.2 for the same degenerate mesh. The closed and non-manifold checks are not limited by `max_faces`. "Non-manifold" means an edge shared by more than two faces, counted with vertices merged by identical position (rhino3dm 8.35's `Mesh.IsManifold` reported a single open triangle as non-manifold, so it is not used). The face and edge checks are modelled on the categories of Rhino's mesh Check, with our own thresholds (not compared with Rhino on a Rhino host): "degenerate faces" are faces with repeated corners or zero area within floating-point resolution (height at most `degenerate_relative_area`, default 4e-6, times the longest edge; quads test all four corner triples); "duplicate faces" share all corner positions with another face, in any orientation, welded or not; "short edges" are mesh edges shorter than the model absolute tolerance times `short_edge_factor` (1.0), or than `short_edge_length_mm` when set, including zero-length edges. Each rule gives one finding per mesh with a `count` (and up to 10 `faces` in JSON). Positions are read in double precision. Meshes with more than `max_faces` (1,000,000) faces get one `info` finding instead. openNURBS validity also flags some of the same faces (for example repeated vertex indices), so one face can appear under both rules.
+- **mesh**: `Mesh` objects only. Closed, manifold, degenerate faces, duplicate faces and short edges; see [Mesh checks](#mesh-checks-unreleased-on-main) for what each finding means, its thresholds, and how to fix it. (Released v0.2.0 has only `mesh_not_closed`, using openNURBS `IsClosed`, and `mesh_non_manifold`.)
 - **short_edges** (v0.2): every Brep edge (Extrusions are converted to their Brep form) and, with `include_curves = true`, every loose curve (each segment of polylines and polycurves) shorter than `min_length_mm`, converted to model units. rhino3dm has no curve-length function, so the tool brackets each length: a lower bound from sampled chords and an upper bound from the NURBS control polygon. If the upper bound is below the minimum the finding is `certain`; if the bounds straddle it, `uncertain`. Lengths up to `near_band` (default 10%) above the minimum get a `near_threshold` warning. An edge that cannot be read is reported as `short_edges_unmeasured`, not skipped silently.
 - **extents** (v0.2): each object's bounding box (rhino3dm's `GetBoundingBox()`, which can be slightly larger than the geometry) is checked for its farthest corner from the world origin against `max_distance_from_origin_mm`, and the whole model's bounding-box diagonal against `max_total_extent_mm`. Distances are from the Rhino world origin; where the geometry lands in Revit also depends on how the file is positioned on import.
 - **document `*_mm` keys** (v0.2): `absolute_tolerance_min_mm` / `absolute_tolerance_max_mm` are converted to model units; when set and the units are known, each replaces the model-unit key on the same side. `tolerance_severity` sets a separate severity for tolerance findings.
 - **layers**: each layer name (not the full path) must match `name_pattern` (empty by default: no naming convention); a layer is empty when neither it nor its sublayers hold objects; objects whose layer index does not resolve to a layer; optionally objects on a layer named in `default_layer_names`.
+
+### Mesh checks (unreleased, on main)
+
+These run only when `[rules.mesh]` is enabled: on in the `strict` profile, off in `default` and `revit`. They look at `Mesh` objects only (not Breps, Extrusions or SubD). Vertex positions are read in double precision and compared exactly: two vertices are "the same point" only when their stored coordinates are identical, with no welding tolerance. The face-level checks are named after categories in Rhino's mesh Check, but the definitions and thresholds below are ours and have **not** been compared with Rhino's `Check` or `CheckMesh` on a Rhino host.
+
+| Rule | Severity | Reported when | One finding per |
+|---|---|---|---|
+| `mesh_not_closed` | `severity` (warning; error in strict) | some edge is not used by exactly two faces (an edge with one face is naked), or the mesh has no edges | mesh |
+| `mesh_non_manifold` | `severity` | some edge is used by three or more faces | mesh |
+| `mesh_degenerate_faces` | `severity` | a face has a repeated corner (same vertex index twice, or two corners at the same position), or zero area within floating-point resolution | mesh, with `count` and up to 10 `faces` |
+| `mesh_duplicate_faces` | `severity` | a face has the same corner positions as an earlier face | mesh, with `count` and up to 10 `faces` |
+| `mesh_short_edges` | `short_edge_severity` (warning in every profile) | an edge is shorter than the limit (model absolute tolerance × `short_edge_factor`, or `short_edge_length_mm`) | mesh, with `count`, `measured`, `threshold` |
+| `mesh_checks_skipped` | info | the mesh has more than `max_faces` faces; degenerate, duplicate and short-edge checks were not run on it | mesh |
+| `mesh_short_edges_skipped` | info | no usable limit for `mesh_short_edges` in this file (see [Informational findings](#informational-findings-unreleased-on-main)) | file |
+
+How each one is computed:
+
+- **Closed / non-manifold.** Edges are counted over every face's corner ring (3 corners for a triangle, 4 for a quad), with vertices merged by exact position, so an unwelded but closed mesh counts as closed. A step between two corners at the same position (a zero-length edge) is skipped. A face folded back over an edge, such as (a, b, b), uses that edge twice. Faces with out-of-range vertex indices are skipped here (openNURBS validity reports them). This is computed in Python rather than with openNURBS `IsClosed` because `IsClosed` gave different answers on rhino3dm 8.35 and 9.2 for the same degenerate mesh. Not limited by `max_faces`.
+- **Degenerate faces.** For each corner triple (one for a triangle; abc, bcd, cda and dab for a quad, which covers both diagonals) the tool computes the triangle's height divided by its longest edge. If that ratio is at most `degenerate_relative_area` (default `4e-6`) for any triple, the face is degenerate. The test is relative, so it does not depend on model units or tolerance: a triangle whose longest edge is 10 mm is flagged when its height is at most 0.00004 mm, one whose longest edge is 1000 mm at 0.004 mm. Repeated corners are always flagged. A self-crossing ("bow-tie") quad is not flagged.
+- **Duplicate faces.** Two faces are duplicates when they have the same number of corners and the same set of corner positions, whatever the orientation, start corner or vertex indices (an unwelded copy is a duplicate). A triangle never duplicates a quad. Three identical faces give `count` 2: every face after the first in a group is counted, and `faces` lists those later faces.
+- **Short edges.** Each distinct edge (by position, so an unwelded seam is one edge) is measured once. An edge is short when its length is strictly less than the limit; an edge between two different vertices at the same position has length 0 and is reported as "(zero length)". The limit is the model absolute tolerance × `short_edge_factor` (default 1.0), or `short_edge_length_mm` converted to model units when that key is set. `measured` is the shortest edge and the message gives the midpoint of that edge. This is a different rule from the Brep `short_edges` rule used by the `revit` profile.
+- One finding per mesh and rule, not one per face. The message names up to 3 faces and the position of the first one; JSON `faces` holds up to 10 indices. Indices are positions in the mesh's face list as rhino3dm reads it (triangles and quads; ngons are not looked at as ngons).
+
+`[rules.mesh]` keys (all optional in an office profile; the built-in profiles in [src/inspect3dm/profiles/](src/inspect3dm/profiles/) list them):
+
+| Key | Default | Effect |
+|---|---|---|
+| `enabled` | `false` (`true` in strict) | Turns all mesh checks on or off. |
+| `severity` | `"warning"` (`"error"` in strict) | Severity of closed, non-manifold, degenerate and duplicate findings. |
+| `require_closed`, `require_manifold` | `true` | Closed and non-manifold checks. |
+| `check_degenerate_faces`, `check_duplicate_faces`, `check_short_edges` | `true` | Each face-level check. |
+| `degenerate_relative_area` | `4e-6` | Height / longest-edge ratio at or below which a face is degenerate. |
+| `short_edge_factor` | `1.0` | Short-edge limit as a multiple of the model absolute tolerance. |
+| `short_edge_length_mm` | not set | Fixed short-edge limit in millimeters; replaces the tolerance-based limit. Needs model units. |
+| `short_edge_severity` | `"warning"` | Severity of `mesh_short_edges`. It is a warning by default, also in strict, because the limit is our choice, not Rhino's. |
+| `max_faces` | `1000000` | Meshes with more faces get `mesh_checks_skipped` instead of the degenerate, duplicate and short-edge checks. A 1,000,000-quad mesh took about 14–21 s for a whole strict inspection in our Linux test runs. |
+
+Example: one millimeter-unit mesh with a duplicated quad, a triangle whose three corners lie on a line, and a triangle with a 0.0005 mm edge (absolute tolerance 0.001 mm), checked with `--profile strict`. Output from rhino3dm 8.35.0; rhino3dm 9.2.0b2 gives the same findings.
+
+```text
+| Severity | Rule | Object ID | Type | Layer | Message |
+|---|---|---|---|---|---|
+| Error | mesh_not_closed | bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf | Mesh | Mesh | Mesh is not closed (it has naked edges). |
+| Error | mesh_non_manifold | bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf | Mesh | Mesh | Mesh is non-manifold (an edge is shared by more than two faces). |
+| Error | mesh_degenerate_faces | bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf | Mesh | Mesh | Mesh has 1 degenerate face (zero area or repeated corners): face 2. At (20, 0, 0). |
+| Error | mesh_duplicate_faces | bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf | Mesh | Mesh | Mesh has 1 duplicate face (same corner positions as another face): face 1 duplicates face 0. |
+| Warning | mesh_short_edges | bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf | Mesh | Mesh | Mesh has 1 edge shorter than the model tolerance of 0.001 millimeters; shortest 0.0005 millimeters at (0, 10.00025, 0). |
+
+Next steps in Rhino: CheckMesh, MeshRepair, Check, CullDegenerateMeshFaces, ExtractDuplicateMeshFaces.
+```
+
+Two of the five findings in the JSON report (excerpt, `faces` list folded onto one line):
+
+```json
+{
+  "severity": "error",
+  "rule": "mesh_duplicate_faces",
+  "object_id": "bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf",
+  "object_type": "Mesh",
+  "layer": "Mesh",
+  "message": "Mesh has 1 duplicate face (same corner positions as another face): face 1 duplicates face 0.",
+  "certainty": "certain",
+  "count": 1,
+  "faces": [1]
+},
+{
+  "severity": "warning",
+  "rule": "mesh_short_edges",
+  "object_id": "bc1fcd57-33a0-5e42-9f73-5cfe08b8a8bf",
+  "object_type": "Mesh",
+  "layer": "Mesh",
+  "message": "Mesh has 1 edge shorter than the model tolerance of 0.001 millimeters; shortest 0.0005 millimeters at (0, 10.00025, 0).",
+  "measured": 0.0005,
+  "threshold": 0.001,
+  "units": "millimeters",
+  "certainty": "certain",
+  "count": 1
+}
+```
+
+With `max_faces = 1` the same mesh gives the closed and non-manifold errors plus `{"severity": "info", "rule": "mesh_checks_skipped", ..., "message": "Mesh has 4 faces, above the limit of 1 for degenerate-face, duplicate-face and short-edge checks; raise [rules.mesh] max_faces to check it.", "count": 4}`.
+
+Fixing what the mesh checks find (in Rhino; the tool never changes the file):
+
+- **Degenerate faces / zero-length edges:** `CullDegenerateMeshFaces` removes zero-area faces and zero-length edges. Run `Check` on the mesh afterwards. If the face is only very thin (see Known issues), decide whether it matters for your use before deleting it.
+- **Duplicate faces:** `ExtractDuplicateMeshFaces` separates the duplicates from the mesh; delete them if they are not wanted. Duplicates often also cause `mesh_non_manifold` (an edge shared by the original, the copy and a neighbour).
+- **Short edges:** use the face and position in the message to find the edge. `CollapseMeshEdge` merges an edge's two vertices; for zero-length edges, `CullDegenerateMeshFaces`. If the edges are fine for your purpose, raise or lower the limit with `short_edge_factor` or `short_edge_length_mm`, or set `check_short_edges = false`.
+- **Not closed / non-manifold:** `CheckMesh` and the `MeshRepair` panel in Rhino. A mesh that only looks open because of tiny gaps between vertices that should be shared needs welding or filling in Rhino; this tool does not weld by tolerance.
+- **`mesh_checks_skipped`:** raise `max_faces` in a profile if you can afford the time, or check that mesh in Rhino.
 
 ## Checking files for Revit
 
@@ -255,6 +352,8 @@ flag_objects_on_default_layer = true
 3dm-inspect exports/ --profile examples/office-profile.toml
 ```
 
+On main, `enabled = true` under `[rules.mesh]` also turns on the degenerate-face, duplicate-face and short-edge checks; switch them off one by one with `check_degenerate_faces`, `check_duplicate_faces` or `check_short_edges` (see [Mesh checks](#mesh-checks-unreleased-on-main)).
+
 The built-in profiles are in [src/inspect3dm/profiles/](src/inspect3dm/profiles/) and list every key. A profile with a typo, an unknown key, a bad regular expression, a minimum above its maximum, or invalid TOML stops the run with a specific message and exit 2.
 
 ## rhino3dm 9 (unreleased, on main)
@@ -265,6 +364,11 @@ The dependency pin is still `rhino3dm>=8,<9`, and the released v0.2.0 does not s
 
 - A file whose header has been damaged to an archive version that no Rhino writes (for example 99) can be read as an almost empty model and reported as `pass` with 0 objects, exit 0.
 - For a very short unreadable file (header only), the JSON `file` block has `archive_version` `null` under rhino3dm 8.x but a value under 9.x, and only 9.x prints the "File format" line.
+- Mesh checks: an open sheet whose faces are all doubled can pass `strict`. Example: a quad plus the two triangles that cover it, on the same four vertices. Every edge is then used by two faces, so the mesh counts as closed, and a triangle never duplicates a quad, so `mesh_duplicate_faces` does not report it either. Doubled faces of the same shape are caught by `mesh_duplicate_faces`, but not on meshes above `max_faces`. If you see surprising passes on meshes you know are open, check them with `CheckMesh` in Rhino.
+- Mesh checks: `mesh_degenerate_faces` uses a relative test (height / longest edge), so a very long, very thin face is reported as degenerate (error in strict) even when it is thicker than the model tolerance, for example a 1000 mm × 0.003 mm triangle in a model with a 0.01 mm tolerance. If such faces are intended, lower `degenerate_relative_area` in a profile, or set `check_degenerate_faces = false`.
+- Mesh checks: an edge whose computed length is a rounding error below the short-edge limit is reported, and the message can then show the shortest edge equal to the limit ("shorter than the model tolerance of 0.01 millimeters; shortest 0.01 millimeters"). An edge running from x = 0.1 to x = 0.11 mm with a 0.01 mm tolerance is an example.
+- Mesh checks: a mesh with no faces gets "Mesh is not closed (it has naked edges)" in addition to the openNURBS validity error.
+- Mesh checks run on geometry stored inside block definitions, once, as for the other rules, but the findings look like findings on model objects (the definition object's ID and layer, nothing marking it as block-definition geometry), and a definition that is never placed is still checked and can fail `strict`.
 
 ## Report issues and license
 
