@@ -8,6 +8,7 @@ Changed
 
 Added
 - Archive provenance: each file in the report now says which Rhino version wrote it (`File format: Rhino 8 (archive version 80).`), plus "Created by" / "Last edited by" when the file records them. The version is read from the file header first, so it is reported even when the full read fails. JSON gains a per-file `file` block (`archive_version`, `rhino_version`, `created_by`, `last_edited_by`) and a top-level `schema_version` (`"1.1"`; earlier reports had no field and count as 1.0). Additive only.
+- Mesh face checks modelled on Rhino's mesh Check categories (only when `[rules.mesh]` is enabled, i.e. the strict profile): `mesh_degenerate_faces` (zero area within floating-point resolution, i.e. height <= `degenerate_relative_area` (4e-6) x longest edge, or repeated corners; quads test all four corner triples) and `mesh_duplicate_faces` (same corner positions as another face, any orientation, welded or not). One finding per mesh with a face count, not one per face. Meshes above `max_faces` (1,000,000) get one `info` finding `mesh_checks_skipped`. New `[rules.mesh]` keys: `check_degenerate_faces`, `check_duplicate_faces`, `degenerate_relative_area`, `max_faces`. Thresholds are ours and have not been compared with Rhino's Check on a Rhino host. JSON findings may carry `count` and `faces` (up to 10 face indices); `schema_version` is `"1.2"` (additive only).
 - `archive_newer_than_reader` `info` finding when the file is newer than the installed rhino3dm (for example a Rhino 9 file read with rhino3dm 8): objects or data types added in the newer Rhino may be skipped or misread. Never an error and never changes the exit code.
 
 Tests
@@ -17,6 +18,8 @@ Tests
 
 Fixed
 - Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so a file with one placed block whose definition holds one curve reported "2 objects"; it now reports "1 object". The definition geometry is counted separately: a new JSON key `block_definition_objects` (additive; `object_count` keeps its name) and, when it is not zero, a separate Markdown line. Rules still check definition geometry, as before.
+
+- Mesh checks read vertex positions in double precision (`Vertices.ToPoint3dArray()`). `Vertices[i]` returns the float32 copy, so `mesh_non_manifold` could merge distinct vertices of a mesh far from the origin and miscount shared edges.
 
 ## 0.2.0 (2026-11-15)
 

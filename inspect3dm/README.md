@@ -139,7 +139,7 @@ Repeated runs on the same files and profile give identical JSON except `generate
 |---|---|---|---|---|---|
 | `validity` | `validity` | error | on | on | on |
 | `document` | `units`, `tolerance_range`, `angle_tolerance_range` | warning | on | on | on (units: error; tolerance: warning) |
-| `mesh` | `mesh_not_closed`, `mesh_non_manifold` | warning (error in strict) | off | on | off |
+| `mesh` | `mesh_not_closed`, `mesh_non_manifold`, `mesh_degenerate_faces`, `mesh_duplicate_faces` (info `mesh_checks_skipped` above `max_faces`) | warning (error in strict) | off | on | off |
 | `layers` | `layer_name`, `empty_layer`, `object_without_layer`, `object_on_default_layer` | warning | on (default-layer check off) | on (default-layer check on) | on (default-layer check off) |
 | `short_edges` (v0.2) | `short_edges`, `short_edges_unmeasured` | error | off | off | on |
 | `extents` (v0.2) | `extents` | warning | off | off | on |

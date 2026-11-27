@@ -21,7 +21,8 @@ RHINO3DM_VERSION = getattr(rhino3dm, "__version__", "unknown")
 
 # JSON report schema. 1.0 = inspect3dm 0.1-0.2.0 (field not emitted).
 # 1.1 = adds "schema_version" and the per-file "file" block (archive provenance). Additive only.
-SCHEMA_VERSION = "1.1"
+# 1.2 = findings may carry "count" and "faces" (mesh face checks). Additive only.
+SCHEMA_VERSION = "1.2"
 
 _ANSI = {"red": "\033[31m", "yellow": "\033[33m", "green": "\033[32m", "bold": "\033[1m", "reset": "\033[0m"}
 _COLOR_FOR = {"error": "red", "fail": "red", "unreadable": "red", "incomplete": "red", "warning": "yellow", "report": "yellow", "pass": "green"}

@@ -59,6 +59,10 @@ _SCHEMA: dict[str, dict[str, tuple[tuple[type, ...], str]]] = {
         "severity": ((str,), '"error" or "warning"'),
         "require_closed": ((bool,), "true or false"),
         "require_manifold": ((bool,), "true or false"),
+        "check_degenerate_faces": ((bool,), "true or false"),
+        "check_duplicate_faces": ((bool,), "true or false"),
+        "degenerate_relative_area": ((int, float), "a number"),
+        "max_faces": ((int,), "a whole number"),
     },
     "layers": {
         "enabled": ((bool,), "true or false"),
@@ -167,6 +171,8 @@ def _validate(rules: dict[str, Any], where: str) -> None:
                     raise ProfileError(
                         f"Profile {where}: [rules.layers] name_pattern is not a valid regular expression ({exc})."
                     ) from None
+            if key in ("degenerate_relative_area", "max_faces") and value <= 0:
+                raise ProfileError(f"Profile {where}: [rules.{section}] {key} must be greater than 0, not {value!r}.")
             if key.endswith(("_min", "_max", "_degrees", "_mm", "near_band")) and value < 0:
                 raise ProfileError(f"Profile {where}: [rules.{section}] {key} must not be negative.")
 

@@ -14,7 +14,7 @@ import rhino3dm
 from . import _rh, mesh_checks
 from .geometry_metrics import curve_length_bounds, midpoint
 from .profile import Profile
-from .units import degrees_str, length_str, mm_per_unit, sig_str, unit_name, unit_display
+from .units import decimal_str, degrees_str, length_str, mm_per_unit, sig_str, unit_name, unit_display
 
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 # "info" findings never count as errors or warnings and never fail a run.
@@ -24,6 +24,8 @@ NEXT_STEPS = {
     "validity": ("Check", "SelBadObjects"),
     "mesh_not_closed": ("CheckMesh", "MeshRepair"),
     "mesh_non_manifold": ("CheckMesh", "MeshRepair"),
+    "mesh_degenerate_faces": ("Check", "CullDegenerateMeshFaces"),
+    "mesh_duplicate_faces": ("Check", "ExtractDuplicateMeshFaces"),
     "short_edges": ("ShowEdges", "MergeAllEdges", "RebuildEdges"),
     "short_edges_unmeasured": ("ShowEdges",),
     "extents": ("Zoom", "Move"),
@@ -43,6 +45,9 @@ class Finding:
     threshold: float | None = None  # in model units
     units: str | None = None
     certainty: str | None = None    # "certain" | "uncertain" | "near_threshold"
+    # schema 1.2: number of faces/edges a finding covers, and up to 10 face indices.
+    count: int | None = None
+    faces: list[int] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -53,7 +58,7 @@ class Finding:
             "layer": self.layer,
             "message": self.message,
         }
-        for key in ("measured", "threshold", "units", "certainty"):
+        for key in ("measured", "threshold", "units", "certainty", "count", "faces"):
             value = getattr(self, key)
             if value is not None:
                 d[key] = value
@@ -359,6 +364,63 @@ def _check_mesh(rows, rules) -> list[Finding]:
                 out.append(Finding(sev, "mesh_non_manifold",
                                    "Mesh is non-manifold (an edge is shared by more than two faces).",
                                    oid, otype, layer))
+        out += _check_mesh_faces(geom, rules, oid, otype, layer)
+    return out
+
+
+MAX_FACE_INDICES = 10  # face indices listed in JSON per finding
+_TEXT_FACE_INDICES = 3  # face indices named in the message
+
+
+def _coord(p) -> str:
+    return "(" + ", ".join(decimal_str(round(float(v), 6)) for v in p) + ")"
+
+
+def _check_mesh_faces(geom, rules, oid, otype, layer) -> list[Finding]:
+    """Degenerate and duplicate faces (Rhino Check categories). One finding per mesh per rule."""
+    want_degenerate = rules.get("check_degenerate_faces", True)
+    want_duplicate = rules.get("check_duplicate_faces", True)
+    if not (want_degenerate or want_duplicate):
+        return []
+    sev = rules["severity"]
+    out: list[Finding] = []
+    try:
+        n_faces = len(geom.Faces)
+        cap = rules.get("max_faces", 1_000_000)
+        if n_faces > cap:
+            return [Finding("info", "mesh_checks_skipped",
+                            f"Mesh has {n_faces:,} faces, above the limit of {cap:,} for degenerate and "
+                            "duplicate face checks; raise [rules.mesh] max_faces to check it.",
+                            oid, otype, layer, count=n_faces)]
+        points, faces = _rh.mesh_arrays(geom)
+        if want_degenerate:
+            bad = mesh_checks.degenerate_faces(points, faces, rules.get("degenerate_relative_area", 4e-6))
+            if bad:
+                n = len(bad)
+                shown = ", ".join(str(i) for i in bad[:_TEXT_FACE_INDICES])
+                which = (f"e.g. faces {shown}" if n > _TEXT_FACE_INDICES
+                         else f"face {shown}" if n == 1 else f"faces {shown}")
+                where = _coord(mesh_checks.face_centre(points, faces[bad[0]]))
+                out.append(Finding(
+                    sev, "mesh_degenerate_faces",
+                    f"Mesh has {n} degenerate face{'s' if n != 1 else ''} (zero area or repeated corners)"
+                    f"{', ' if n > _TEXT_FACE_INDICES else ': '}{which}. {'First at' if n > 1 else 'At'} {where}.",
+                    oid, otype, layer, certainty="certain", count=n, faces=bad[:MAX_FACE_INDICES]))
+        if want_duplicate:
+            pairs = mesh_checks.duplicate_faces(points, faces)
+            if pairs:
+                n = len(pairs)
+                fi, fj = pairs[0]
+                which = f"face {fi} duplicates face {fj}"
+                lead = ", e.g. " if n > 1 else ": "
+                out.append(Finding(
+                    sev, "mesh_duplicate_faces",
+                    f"Mesh has {n} duplicate face{'s' if n != 1 else ''} (same corner positions as another face)"
+                    f"{lead}{which}.",
+                    oid, otype, layer, certainty="certain", count=n,
+                    faces=[p[0] for p in pairs[:MAX_FACE_INDICES]]))
+    except Exception as exc:
+        return [_tool_error("mesh checks", exc, oid, otype, layer)]
     return out
 
 

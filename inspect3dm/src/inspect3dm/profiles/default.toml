@@ -29,6 +29,11 @@ enabled = false
 severity = "warning"
 require_closed = true
 require_manifold = true
+# v0.3: Rhino Check categories, one finding per mesh with a face count.
+check_degenerate_faces = true    # zero area (height <= degenerate_relative_area x longest edge) or repeated corners
+check_duplicate_faces = true     # same corner positions as another face (any orientation, welded or not)
+degenerate_relative_area = 4e-6
+max_faces = 1000000              # larger meshes get one info finding instead of these two checks
 
 [rules.layers]
 enabled = true

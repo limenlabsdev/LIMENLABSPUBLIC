@@ -53,7 +53,7 @@ def test_v8_file_reports_rhino8_without_notice(fx, run_cli):
     code, out, _ = run_cli(fx["clean.3dm"], "--format", "json")
     assert code == 0
     doc = json.loads(out)
-    assert doc["schema_version"] == "1.1"
+    assert doc["schema_version"] == "1.2"
     f = doc["files"][0]
     assert f["file"]["archive_version"] == 80 and f["file"]["rhino_version"] == 8
     assert f["file"]["created_by"] == "" and f["file"]["last_edited_by"] == ""  # rhino3dm leaves them empty

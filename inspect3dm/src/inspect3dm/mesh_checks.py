@@ -48,3 +48,76 @@ def max_faces_per_edge(points: Sequence[Point], faces: Sequence[Face]) -> int:
             e = (u, w) if u < w else (w, u)
             counts[e] = counts.get(e, 0) + 1
     return max(counts.values(), default=0)
+
+
+def relative_area(p: Point, q: Point, s: Point) -> float:
+    """|cross product| / (longest edge)^2 for the corner triple p, q, s.
+
+    This is the triangle's height divided by its longest edge, so it does not
+    depend on the size of the mesh. 0.0 when all three points coincide.
+    """
+    u = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
+    w = (s[0] - p[0], s[1] - p[1], s[2] - p[2])
+    v = (s[0] - q[0], s[1] - q[1], s[2] - q[2])
+    cx = u[1] * w[2] - u[2] * w[1]
+    cy = u[2] * w[0] - u[0] * w[2]
+    cz = u[0] * w[1] - u[1] * w[0]
+    lmax2 = max(u[0] ** 2 + u[1] ** 2 + u[2] ** 2,
+                w[0] ** 2 + w[1] ** 2 + w[2] ** 2,
+                v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    if lmax2 == 0.0:
+        return 0.0
+    return (cx * cx + cy * cy + cz * cz) ** 0.5 / lmax2
+
+
+def is_degenerate(points: Sequence[Point], face: Face, k: float) -> bool:
+    """Zero area within floating-point resolution, or repeated corners.
+
+    Repeated corners: the same vertex index twice (other than a triangle's c == d)
+    or two corners at exactly the same position. Zero area: some corner triple has
+    relative_area <= k (one triple for a triangle; abc, bcd, cda, dab for a quad,
+    which covers the sub-triangles of both diagonals).
+    """
+    r = ring(face)
+    if len(set(r)) < len(r):
+        return True
+    pos = [tuple(points[i]) for i in r]
+    if len(set(pos)) < len(pos):
+        return True
+    n = len(pos)
+    triples = [(0, 1, 2)] if n == 3 else [(0, 1, 2), (1, 2, 3), (2, 3, 0), (3, 0, 1)]
+    return any(relative_area(pos[i], pos[j], pos[m]) <= k for i, j, m in triples)  # type: ignore[arg-type]
+
+
+def degenerate_faces(points: Sequence[Point], faces: Sequence[Face], k: float) -> list[int]:
+    """Indices of degenerate faces, in face order. Out-of-range faces are skipped."""
+    n = len(points)
+    return [fi for fi, face in enumerate(faces) if in_range(face, n) and is_degenerate(points, face, k)]
+
+
+def duplicate_faces(points: Sequence[Point], faces: Sequence[Face]) -> list[tuple[int, int]]:
+    """(face, first face it duplicates) for every face beyond the first in a group.
+
+    Faces are duplicates when they have the same number of corners and the same
+    corner positions, regardless of orientation, start corner or vertex indices
+    (an unwelded copy is a duplicate). A triangle never equals a quad.
+    """
+    n = len(points)
+    first: dict[tuple, int] = {}
+    out: list[tuple[int, int]] = []
+    for fi, face in enumerate(faces):
+        if not in_range(face, n):
+            continue
+        r = ring(face)
+        key = (len(r), tuple(sorted(tuple(points[i]) for i in r)))
+        j = first.setdefault(key, fi)
+        if j != fi:
+            out.append((fi, j))
+    return out
+
+
+def face_centre(points: Sequence[Point], face: Face) -> Point:
+    r = ring(face)
+    return (sum(points[i][0] for i in r) / len(r),
+            sum(points[i][1] for i in r) / len(r),
+            sum(points[i][2] for i in r) / len(r))
