@@ -155,7 +155,7 @@ def load_snapshot(path: str) -> Snapshot:
         oid = _rh.object_id(attrs)
         snap.objects[oid] = ObjectRec(
             id=oid,
-            type=type(geom).__name__ if geom is not None else "Unknown",
+            type=_rh.geometry_type_name(geom),
             layer=index_to_path.get(attrs.LayerIndex),
             name=attrs.Name or "",
             user_text=tuple(sorted(_user_strings(attrs).items())),

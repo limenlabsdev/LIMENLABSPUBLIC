@@ -85,3 +85,22 @@ def test_document_strings_both_shapes():
     assert _rh.document_strings(NS(Strings=[("a", "1"), ("b", "2")])) == [("a", "1"), ("b", "2")]
     assert _rh.document_strings(NS(Strings=T9())) == [("a", "1"), ("b", "2")]
 
+
+
+class InstanceReferenceGeometry:  # 9.x class name for a placed block
+    pass
+
+
+class InstanceReference:  # 8.x class name
+    pass
+
+
+class LineCurve:
+    pass
+
+
+def test_geometry_type_name_is_stable_across_versions():
+    assert _rh.geometry_type_name(InstanceReferenceGeometry()) == "InstanceReference"
+    assert _rh.geometry_type_name(InstanceReference()) == "InstanceReference"
+    assert _rh.geometry_type_name(LineCurve()) == "LineCurve"
+    assert _rh.geometry_type_name(None) == "Unknown"

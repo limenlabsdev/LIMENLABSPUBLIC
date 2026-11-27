@@ -309,7 +309,7 @@ def _object_rows(model, layers):
         attrs = obj.Attributes
         idx = attrs.LayerIndex
         layer = by_index.get(idx)
-        yield obj, geom, _rh.object_id(attrs), type(geom).__name__ if geom is not None else "Unknown", idx, layer
+        yield obj, geom, _rh.object_id(attrs), _rh.geometry_type_name(geom), idx, layer
 
 
 def _tool_error(check: str, exc: BaseException, oid, otype, layer) -> Finding:

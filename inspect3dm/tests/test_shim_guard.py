@@ -18,6 +18,8 @@ RAW_API = {
         re.compile(r"len\([^)]*\bStrings\s*\)|\bStrings\s*\["),
     "bare GetBoundingBox() (removed in 9.x; use _rh.bbox)":
         re.compile(r"\bGetBoundingBox\(\s*\)"),
+    "type(geom).__name__ (block instances are InstanceReferenceGeometry in 9.x; use _rh.geometry_type_name)":
+        re.compile(r"\btype\(geom\)\.__name__"),
 }
 
 

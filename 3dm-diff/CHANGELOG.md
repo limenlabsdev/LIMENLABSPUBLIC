@@ -12,6 +12,7 @@
 
 - Geometry stored inside block definitions is no longer counted as model objects. rhino3dm lists it in the object table, so it was added to the object counts. It is still compared, but the `objects_*` summary counts now cover model objects only, and new summary keys `block_definition_objects_added`, `_removed`, `_changed`, `_reidentified` and `_unchanged` count the definition geometry. Object rows in JSON carry `"block_definition": true/false`, the Markdown report adds a "Block definitions:" line and marks rows "(block definition)", and `--textconv` lines end in ` block_definition`. All JSON changes are additive.
 - `3dm-layers`: `objects` counts model objects only. Geometry stored inside block definitions is counted in a new per-row key `block_definition_objects`, so a layer used only inside a block now shows `"objects": 0, "block_definition_objects": 1` instead of `"objects": 1`.
+- Placed blocks are reported as `InstanceReference` on every rhino3dm version (`_rh.geometry_type_name`). rhino3dm 9.x names the class `InstanceReferenceGeometry`, so the same file showed a different object type depending on the installed rhino3dm.
 
 ## 0.1.0 (2026-11-15)
 

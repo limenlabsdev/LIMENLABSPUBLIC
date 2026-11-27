@@ -126,3 +126,22 @@ def test_info_findings_never_fail_or_count():
     f = FileResult(path="x", findings=[Finding("info", "tool_error", "m")])
     assert f.errors == 0 and f.warnings == 0
     assert not f.meets("error") and not f.meets("warning")
+
+
+class InstanceReferenceGeometry:  # 9.x class name for a placed block
+    pass
+
+
+class InstanceReference:  # 8.x class name
+    pass
+
+
+class LineCurve:
+    pass
+
+
+def test_geometry_type_name_is_stable_across_versions():
+    assert _rh.geometry_type_name(InstanceReferenceGeometry()) == "InstanceReference"
+    assert _rh.geometry_type_name(InstanceReference()) == "InstanceReference"
+    assert _rh.geometry_type_name(LineCurve()) == "LineCurve"
+    assert _rh.geometry_type_name(None) == "Unknown"

@@ -144,3 +144,19 @@ def mesh_faces_indexed(mesh) -> list[tuple[int, int, int, int]]:
     """Faces read one at a time with Faces[i] (both versions); reference path for mesh_arrays."""
     faces = mesh.Faces
     return [tuple(faces[i]) for i in range(len(faces))]  # type: ignore[misc]
+
+
+# Geometry classes renamed in rhino3dm 9.x, mapped to the 8.x name used in reports.
+_TYPE_NAMES = {"InstanceReferenceGeometry": "InstanceReference"}
+
+
+def geometry_type_name(geom) -> str:
+    """Class name of a geometry object for reports, the same on rhino3dm 8.x and 9.x.
+
+    A placed block is InstanceReference in 8.x and InstanceReferenceGeometry in 9.x;
+    both are reported as InstanceReference. None gives "Unknown".
+    """
+    if geom is None:
+        return "Unknown"
+    name = type(geom).__name__
+    return _TYPE_NAMES.get(name, name)

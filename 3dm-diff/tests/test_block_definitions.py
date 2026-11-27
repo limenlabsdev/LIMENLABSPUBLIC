@@ -95,3 +95,9 @@ def test_textconv_marks_block_definition_geometry(blocks, run):
     code, out, _ = run("--textconv", blocks[0])
     lines = [ln for ln in out.splitlines() if ln.startswith("object ")]
     assert sum(ln.endswith(" block_definition") for ln in lines) == 1
+
+
+def test_placed_block_has_the_same_type_name_on_every_version(blocks):
+    snap = load_snapshot(str(blocks[0]))
+    types = sorted(o.type for o in snap.objects.values())
+    assert types == ["InstanceReference", "LineCurve"]
