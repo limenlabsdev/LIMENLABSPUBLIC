@@ -63,6 +63,10 @@ _SCHEMA: dict[str, dict[str, tuple[tuple[type, ...], str]]] = {
         "check_duplicate_faces": ((bool,), "true or false"),
         "degenerate_relative_area": ((int, float), "a number"),
         "max_faces": ((int,), "a whole number"),
+        "check_short_edges": ((bool,), "true or false"),
+        "short_edge_factor": ((int, float), "a number"),
+        "short_edge_length_mm": ((int, float), "a number"),
+        "short_edge_severity": ((str,), '"error" or "warning"'),
     },
     "layers": {
         "enabled": ((bool,), "true or false"),
@@ -148,7 +152,7 @@ def _validate(rules: dict[str, Any], where: str) -> None:
                 raise ProfileError(
                     f"Profile {where}: [rules.{section}] {key} must be {desc}, not {value!r}."
                 )
-            if key in ("severity", "tolerance_severity") and value not in SEVERITIES:
+            if key in ("severity", "tolerance_severity", "short_edge_severity") and value not in SEVERITIES:
                 raise ProfileError(
                     f"Profile {where}: [rules.{section}] {key} must be \"error\" or \"warning\", not {value!r}."
                 )
@@ -171,7 +175,7 @@ def _validate(rules: dict[str, Any], where: str) -> None:
                     raise ProfileError(
                         f"Profile {where}: [rules.layers] name_pattern is not a valid regular expression ({exc})."
                     ) from None
-            if key in ("degenerate_relative_area", "max_faces") and value <= 0:
+            if key in ("degenerate_relative_area", "max_faces", "short_edge_factor", "short_edge_length_mm") and value <= 0:
                 raise ProfileError(f"Profile {where}: [rules.{section}] {key} must be greater than 0, not {value!r}.")
             if key.endswith(("_min", "_max", "_degrees", "_mm", "near_band")) and value < 0:
                 raise ProfileError(f"Profile {where}: [rules.{section}] {key} must not be negative.")

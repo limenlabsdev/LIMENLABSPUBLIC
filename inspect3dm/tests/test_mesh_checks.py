@@ -160,10 +160,11 @@ def test_default_profile_has_no_mesh_findings(tmp_path):
 def test_rules_can_be_switched_off(tmp_path):
     p = tmp_path / "p.toml"
     p.write_text('[profile]\nextends = "strict"\n[rules.mesh]\ncheck_duplicate_faces = false\n'
-                 'check_degenerate_faces = false\n')
+                 'check_degenerate_faces = false\ncheck_short_edges = false\n')
     mesh = mf.mesh_from([(0, 0, 0), (1, 0, 0), (2, 0, 0)], [(0, 1, 2), (0, 1, 2)])
     found = mesh_rules(run(tmp_path, load_profile(str(p)), mesh))
     assert "mesh_degenerate_faces" not in found and "mesh_duplicate_faces" not in found
+    assert "mesh_short_edges" not in found
 
 
 def test_t12_face_cap_gives_info_only(tmp_path):
@@ -194,6 +195,9 @@ def test_t12_exception_becomes_tool_error(tmp_path, strict, monkeypatch):
     ("degenerate_relative_area = 0\n", "degenerate_relative_area must be greater than 0"),
     ("max_faces = 1.5\n", "max_faces must be a whole number"),
     ("max_faces = 0\n", "max_faces must be greater than 0"),
+    ("short_edge_factor = -1\n", "short_edge_factor must be greater than 0"),
+    ("short_edge_length_mm = 0\n", "short_edge_length_mm must be greater than 0"),
+    ("short_edge_severity = \"high\"\n", 'short_edge_severity must be "error" or "warning"'),
 ])
 def test_t14_profile_validation(tmp_path, body, needle):
     p = tmp_path / "p.toml"
@@ -201,3 +205,75 @@ def test_t14_profile_validation(tmp_path, body, needle):
     with pytest.raises(ProfileError) as e:
         load_profile(str(p))
     assert needle in str(e.value)
+
+
+# --- short edges ----------------------------------------------------------
+
+def short(pts, faces, limit=1e-3):
+    return mc.short_edges(*arrays(pts, faces), limit)
+
+
+def test_short_edges_pure():
+    assert short(SQ, [(0, 1, 2, 3)]) == (0, None, None)
+    count, shortest, at = short([(0, 0, 0), (1, 0, 0), (1, 1e-9, 0)], [(0, 1, 2)])
+    assert count == 1 and shortest == pytest.approx(1e-9) and at == pytest.approx((1, 5e-10, 0))
+    # Zero-length edge: two indices at one position; the shared seam of two
+    # unwelded triangles counts once.
+    pts = [(0, 0, 0), (1, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 1, 0)]
+    assert short(pts, [(0, 1, 2, 3)])[:2] == (1, 0.0)
+    assert short(pts, [(0, 1, 3), (2, 4, 5)])[0] == 0
+    assert short(SQ[:3], [(0, 1, 1)])[0] == 0  # repeated index: left to the degenerate rule
+
+
+def test_t7_sliver_short_edge_in_strict(tmp_path, strict):
+    mesh = mf.mesh_from([(0, 0, 0), (1, 0, 0), (1, 1e-9, 0)], [(0, 1, 2)])
+    found = mesh_rules(run(tmp_path, strict, mesh))
+    f = found["mesh_short_edges"]
+    assert f.count == 1 and f.measured == pytest.approx(1e-9, rel=1e-3) and f.threshold == 0.001
+    assert f.units == "millimeters" and f.severity == "warning" and f.certainty == "certain"
+    assert f.message.startswith("Mesh has 1 edge shorter than the model tolerance of 0.001 millimeters")
+    assert "mesh_degenerate_faces" in found
+
+
+def test_t8_zero_length_edge(tmp_path, strict):
+    pts = [(0, 0, 0), (1, 0, 0), (1, 0, 0), (0, 1, 0)]
+    f = mesh_rules(run(tmp_path, strict, mf.mesh_from(pts, [(0, 1, 2, 3)])))["mesh_short_edges"]
+    assert f.measured == 0 and "(zero length)" in f.message
+
+
+def test_short_edge_length_mm_and_severity(tmp_path):
+    p = tmp_path / "p.toml"
+    p.write_text('[profile]\nextends = "strict"\n[rules.mesh]\nshort_edge_length_mm = 2.0\n'
+                 'short_edge_severity = "error"\n')
+    f = mesh_rules(run(tmp_path, load_profile(str(p)), mf.mesh_from(SQ, [(0, 1, 2, 3)])))["mesh_short_edges"]
+    assert f.count == 4 and f.threshold == 2.0 and f.severity == "error"
+    assert "shorter than 2 millimeters" in f.message
+
+
+def test_short_edge_factor_scales_tolerance(tmp_path):
+    p = tmp_path / "p.toml"
+    p.write_text('[profile]\nextends = "strict"\n[rules.mesh]\nshort_edge_factor = 2000.0\n')
+    f = mesh_rules(run(tmp_path, load_profile(str(p)), mf.mesh_from(SQ, [(0, 1, 2, 3)])))["mesh_short_edges"]
+    assert f.count == 4 and f.threshold == 2.0
+    assert "shorter than 2000 x the model tolerance" in f.message
+
+
+@pytest.mark.skipif(not mf.CAN_SET_UNITS, reason=mf.NEEDS_UNIT_SETTER)
+def test_short_edge_length_mm_without_units_is_skipped(tmp_path):
+    import rhino3dm as r
+    p = tmp_path / "p.toml"
+    p.write_text('[profile]\nextends = "strict"\n[rules.mesh]\nshort_edge_length_mm = 2.0\n')
+    m = mf.mesh_model(mf.mesh_from(SQ, [(0, 1, 2, 3)]))
+    m.Settings.ModelUnitSystem = r.UnitSystem.None_ if hasattr(r.UnitSystem, "None_") else getattr(r.UnitSystem, "None")
+    res = inspect_file(str(mf.write(m, tmp_path / "nounits.3dm")), load_profile(str(p)))
+    found = mesh_rules(res)
+    assert "mesh_short_edges" not in found
+    assert found["mesh_short_edges_skipped"].severity == "info"
+
+
+def test_zero_tolerance_is_skipped(tmp_path, strict):
+    m = mf.mesh_model(mf.mesh_from(SQ, [(0, 1, 2, 3)]))
+    m.Settings.ModelAbsoluteTolerance = 0.0
+    found = mesh_rules(inspect_file(str(mf.write(m, tmp_path / "tol0.3dm")), strict))
+    assert "mesh_short_edges" not in found
+    assert found["mesh_short_edges_skipped"].severity == "info"

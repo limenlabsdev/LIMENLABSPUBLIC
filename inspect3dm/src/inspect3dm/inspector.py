@@ -26,6 +26,7 @@ NEXT_STEPS = {
     "mesh_non_manifold": ("CheckMesh", "MeshRepair"),
     "mesh_degenerate_faces": ("Check", "CullDegenerateMeshFaces"),
     "mesh_duplicate_faces": ("Check", "ExtractDuplicateMeshFaces"),
+    "mesh_short_edges": ("Check", "CullDegenerateMeshFaces"),
     "short_edges": ("ShowEdges", "MergeAllEdges", "RebuildEdges"),
     "short_edges_unmeasured": ("ShowEdges",),
     "extents": ("Zoom", "Move"),
@@ -351,12 +352,38 @@ def max_faces_per_edge(mesh) -> int:
     return mesh_checks.max_faces_per_edge(points, faces)
 
 
-def _check_mesh(rows, rules) -> list[Finding]:
+def _short_edge_limit(rules, tolerance: float, unit: str) -> tuple[float | None, str]:
+    """(limit in model units, text for the message), or (None, reason the check is skipped)."""
+    mm = rules.get("short_edge_length_mm")
+    if mm is not None:
+        scale = mm_per_unit(unit)
+        if scale is None:
+            what = "The model has no units" if unit == "none" else f"Model units are {unit or 'unset'}"
+            return None, (f"{what}, so mesh_short_edges could not be checked (short_edge_length_mm is in "
+                          "millimeters). Set model units in Rhino and run again.")
+        limit = mm / scale
+        return limit, length_str(_round(limit), unit)
+    if not tolerance or tolerance <= 0:
+        return None, ("The model absolute tolerance is 0 or unset, so mesh_short_edges was not checked. "
+                      "Set the tolerance in Rhino, or set [rules.mesh] short_edge_length_mm.")
+    factor = rules.get("short_edge_factor", 1.0)
+    limit = tolerance * factor
+    if factor == 1:
+        return limit, f"the model tolerance of {length_str(_round(limit), unit)}"
+    return limit, f"{decimal_str(factor)} x the model tolerance ({length_str(_round(limit), unit)})"
+
+
+def _check_mesh(rows, rules, tolerance: float = 0.0, unit: str = "") -> list[Finding]:
     sev = rules["severity"]
     out: list[Finding] = []
+    short_limit: tuple[float | None, str] | None = None
     for _obj, geom, oid, otype, _idx, layer in rows:
         if not isinstance(geom, rhino3dm.Mesh):
             continue
+        if rules.get("check_short_edges", True) and short_limit is None:
+            short_limit = _short_edge_limit(rules, tolerance, unit)
+            if short_limit[0] is None:
+                out.append(Finding("info", "mesh_short_edges_skipped", short_limit[1]))
         if rules.get("require_closed", True) and not geom.IsClosed:
             out.append(Finding(sev, "mesh_not_closed", "Mesh is not closed (it has naked edges).", oid, otype, layer))
         if rules.get("require_manifold", True):
@@ -364,7 +391,7 @@ def _check_mesh(rows, rules) -> list[Finding]:
                 out.append(Finding(sev, "mesh_non_manifold",
                                    "Mesh is non-manifold (an edge is shared by more than two faces).",
                                    oid, otype, layer))
-        out += _check_mesh_faces(geom, rules, oid, otype, layer)
+        out += _check_mesh_faces(geom, rules, oid, otype, layer, short_limit, unit)
     return out
 
 
@@ -376,11 +403,16 @@ def _coord(p) -> str:
     return "(" + ", ".join(decimal_str(round(float(v), 6)) for v in p) + ")"
 
 
-def _check_mesh_faces(geom, rules, oid, otype, layer) -> list[Finding]:
-    """Degenerate and duplicate faces (Rhino Check categories). One finding per mesh per rule."""
+def _check_mesh_faces(geom, rules, oid, otype, layer, short_limit=None, unit: str = "") -> list[Finding]:
+    """Degenerate faces, duplicate faces and short edges (Rhino Check categories).
+
+    One finding per mesh per rule. short_limit is (limit in model units, label)
+    from _short_edge_limit, or None / (None, ...) when short edges are not checked.
+    """
     want_degenerate = rules.get("check_degenerate_faces", True)
     want_duplicate = rules.get("check_duplicate_faces", True)
-    if not (want_degenerate or want_duplicate):
+    want_short = bool(rules.get("check_short_edges", True) and short_limit and short_limit[0] is not None)
+    if not (want_degenerate or want_duplicate or want_short):
         return []
     sev = rules["severity"]
     out: list[Finding] = []
@@ -389,8 +421,8 @@ def _check_mesh_faces(geom, rules, oid, otype, layer) -> list[Finding]:
         cap = rules.get("max_faces", 1_000_000)
         if n_faces > cap:
             return [Finding("info", "mesh_checks_skipped",
-                            f"Mesh has {n_faces:,} faces, above the limit of {cap:,} for degenerate and "
-                            "duplicate face checks; raise [rules.mesh] max_faces to check it.",
+                            f"Mesh has {n_faces:,} faces, above the limit of {cap:,} for degenerate-face, "
+                            "duplicate-face and short-edge checks; raise [rules.mesh] max_faces to check it.",
                             oid, otype, layer, count=n_faces)]
         points, faces = _rh.mesh_arrays(geom)
         if want_degenerate:
@@ -419,6 +451,17 @@ def _check_mesh_faces(geom, rules, oid, otype, layer) -> list[Finding]:
                     f"{lead}{which}.",
                     oid, otype, layer, certainty="certain", count=n,
                     faces=[p[0] for p in pairs[:MAX_FACE_INDICES]]))
+        if want_short:
+            limit, label = short_limit  # type: ignore[misc]
+            n, shortest, at = mesh_checks.short_edges(points, faces, limit)
+            if n:
+                zero = " (zero length)" if shortest == 0 else ""
+                out.append(Finding(
+                    rules.get("short_edge_severity", "warning"), "mesh_short_edges",
+                    f"Mesh has {n} edge{'s' if n != 1 else ''} shorter than {label}; "
+                    f"shortest {length_str(_round(shortest), unit)}{zero} at {_coord(at)}.",
+                    oid, otype, layer, measured=_round(shortest), threshold=_round(limit), units=unit,
+                    certainty="certain", count=n))
     except Exception as exc:
         return [_tool_error("mesh checks", exc, oid, otype, layer)]
     return out
@@ -625,7 +668,7 @@ def inspect_model(model, path: str, profile: Profile) -> FileResult:
     if r["validity"].get("enabled", True):
         findings += _check_validity(rows, r["validity"])
     if r["mesh"].get("enabled", False):
-        findings += _check_mesh(rows, r["mesh"])
+        findings += _check_mesh(rows, r["mesh"], res.absolute_tolerance, res.units)
     if r["layers"].get("enabled", True):
         findings += _check_layers(rows, layers, r["layers"])
     mm_rules = [k for k in ("short_edges", "extents") if r.get(k, {}).get("enabled", False)]

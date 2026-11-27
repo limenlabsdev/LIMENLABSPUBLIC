@@ -33,7 +33,11 @@ require_manifold = true
 check_degenerate_faces = true    # zero area (height <= degenerate_relative_area x longest edge) or repeated corners
 check_duplicate_faces = true     # same corner positions as another face (any orientation, welded or not)
 degenerate_relative_area = 4e-6
-max_faces = 1000000              # larger meshes get one info finding instead of these two checks
+check_short_edges = true         # mesh edges shorter than the model tolerance x short_edge_factor
+short_edge_factor = 1.0
+# short_edge_length_mm = 0.01      (unset = use the tolerance; when set, replaces it; needs model units)
+short_edge_severity = "warning"  # the threshold is ours, not Rhino's, so warning in every profile
+max_faces = 1000000              # larger meshes get one info finding instead of these three checks
 
 [rules.layers]
 enabled = true

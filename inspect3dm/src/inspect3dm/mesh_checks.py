@@ -121,3 +121,43 @@ def face_centre(points: Sequence[Point], face: Face) -> Point:
     return (sum(points[i][0] for i in r) / len(r),
             sum(points[i][1] for i in r) / len(r),
             sum(points[i][2] for i in r) / len(r))
+
+
+def short_edges(points: Sequence[Point], faces: Sequence[Face],
+                limit: float) -> tuple[int, float | None, Point | None]:
+    """Mesh edges shorter than `limit`: (count, shortest length, midpoint of the shortest).
+
+    Edges are unique undirected pairs of positions over all face rings, so an
+    unwelded seam (two coincident vertex pairs) is one edge. An edge between two
+    different vertex indices at the same position is a zero-length edge and is
+    counted once per position; a face that repeats one vertex index has no such
+    edge (the degenerate-face rule reports it). Returns (0, None, None) when no
+    edge is shorter than the limit.
+    """
+    pid = position_ids(points)
+    n = len(points)
+    seen: set[tuple[int, int]] = set()
+    count = 0
+    best: float | None = None
+    best_at: Point | None = None
+    for face in faces:
+        if not in_range(face, n):
+            continue
+        r = ring(face)
+        for j in range(len(r)):
+            i0, i1 = r[j], r[(j + 1) % len(r)]
+            if i0 == i1:
+                continue
+            u, w = pid[i0], pid[i1]
+            e = (u, w) if u <= w else (w, u)
+            if e in seen:
+                continue
+            seen.add(e)
+            p, q = points[i0], points[i1]
+            length = ((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2) ** 0.5
+            if length < limit:
+                count += 1
+                if best is None or length < best:
+                    best = length
+                    best_at = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2)
+    return count, best, best_at
