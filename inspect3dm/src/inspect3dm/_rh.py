@@ -120,3 +120,27 @@ def archive_provenance(rhino3dm_module, path: str, model=None) -> dict:
         "last_edited_by": str(getattr(model, "LastEditedBy", "") or "") if model is not None else "",
         "newer_than_reader": bool(rv is not None and reader is not None and av >= 50 and rv > reader),
     }
+
+
+def mesh_arrays(mesh) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int, int]]]:
+    """Mesh vertex positions (double precision) and faces as (a, b, c, d); triangles have c == d.
+
+    Positions come from Vertices.ToPoint3dArray(), never Vertices[i]: indexing returns
+    the float32 copy even when the mesh stores double-precision vertices, which merges
+    distinct points far from the origin. Faces use the bulk Faces.ToIntArray(False)
+    where it exists (9.x), else per-face indexing (8.x).
+    """
+    points = [(p.X, p.Y, p.Z) for p in mesh.Vertices.ToPoint3dArray()]
+    faces = mesh.Faces
+    if hasattr(faces, "ToIntArray"):
+        flat = list(faces.ToIntArray(False))
+        quads = [tuple(flat[i:i + 4]) for i in range(0, len(flat), 4)]
+    else:
+        quads = mesh_faces_indexed(mesh)
+    return points, quads  # type: ignore[return-value]
+
+
+def mesh_faces_indexed(mesh) -> list[tuple[int, int, int, int]]:
+    """Faces read one at a time with Faces[i] (both versions); reference path for mesh_arrays."""
+    faces = mesh.Faces
+    return [tuple(faces[i]) for i in range(len(faces))]  # type: ignore[misc]

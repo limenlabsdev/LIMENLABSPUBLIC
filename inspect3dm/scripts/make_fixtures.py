@@ -126,6 +126,34 @@ def nonmanifold_fan_mesh():
     return mesh
 
 
+def mesh_from(points, faces, double: bool = True):
+    """Mesh from (x, y, z) points and 3- or 4-index faces.
+
+    double=True stores double-precision vertices (as a mesh read from a file has);
+    double=False keeps only the float32 copy that Vertices.Add makes.
+    """
+    mesh = r.Mesh()
+    for p in points:
+        mesh.Vertices.Add(*p)
+    if double:
+        mesh.Vertices.UseDoublePrecisionVertices = True
+        setter = getattr(mesh.Vertices, "SetPoint3dAt", None) or mesh.Vertices.SetVertex
+        for i, p in enumerate(points):
+            setter(i, r.Point3d(*p))
+    for f in faces:
+        mesh.Faces.AddFace(*f)
+    return mesh
+
+
+def mesh_model(*meshes):
+    """Millimeter model with each mesh on layer "Mesh"."""
+    m = _model()
+    lay = _layer(m, "Mesh")
+    for mesh in meshes:
+        m.Objects.AddMesh(mesh, _attrs(lay))
+    return m
+
+
 def clean_model():
     """Passes every rule in the default and strict profiles."""
     m = _model()

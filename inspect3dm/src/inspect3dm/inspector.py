@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 import rhino3dm
 
-from . import _rh
+from . import _rh, mesh_checks
 from .geometry_metrics import curve_length_bounds, midpoint
 from .profile import Profile
 from .units import degrees_str, length_str, mm_per_unit, sig_str, unit_name, unit_display
@@ -339,27 +339,11 @@ def max_faces_per_edge(mesh) -> int:
 
     This is the topological non-manifold test (an edge used by more than two
     faces). It is computed here because rhino3dm 8.35's Mesh.IsManifold(True)
-    returned False for a single open triangle, which is manifold.
+    returned False for a single open triangle, which is manifold. Positions are
+    read in double precision (see _rh.mesh_arrays).
     """
-    verts = mesh.Vertices
-    key: dict[int, int] = {}
-    pos_to_id: dict[tuple[float, float, float], int] = {}
-    for i in range(len(verts)):
-        v = verts[i]
-        key[i] = pos_to_id.setdefault((v.X, v.Y, v.Z), len(pos_to_id))
-    counts: dict[tuple[int, int], int] = {}
-    faces = mesh.Faces
-    for fi in range(len(faces)):
-        a, b, c, d = faces[fi]
-        ring = [a, b, c] if c == d else [a, b, c, d]
-        ring = [key[i] for i in ring]
-        for j in range(len(ring)):
-            u, w = ring[j], ring[(j + 1) % len(ring)]
-            if u == w:
-                continue
-            e = (u, w) if u < w else (w, u)
-            counts[e] = counts.get(e, 0) + 1
-    return max(counts.values(), default=0)
+    points, faces = _rh.mesh_arrays(mesh)
+    return mesh_checks.max_faces_per_edge(points, faces)
 
 
 def _check_mesh(rows, rules) -> list[Finding]:
