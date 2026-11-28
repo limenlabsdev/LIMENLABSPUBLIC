@@ -84,8 +84,11 @@ def test_quad_with_zero_length_edge_acts_as_triangle():
     assert closed(pts, faces)
 
 
-def test_opposed_triangles_are_closed():
-    assert closed(SQ[:3], [(0, 1, 2), (2, 1, 0)])
+def test_opposed_triangles_are_not_closed():
+    # every edge has two faces, but the two faces lie on top of each other and
+    # enclose no volume (see test_mesh_doubled_sheet.py)
+    assert mc.max_faces_per_edge([tuple(p) for p in SQ[:3]], quads([(0, 1, 2), (2, 1, 0)])) == 2
+    assert not closed(SQ[:3], [(0, 1, 2), (2, 1, 0)])
 
 
 def test_folded_faces_count_on_their_edge():

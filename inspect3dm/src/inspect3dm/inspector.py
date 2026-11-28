@@ -391,13 +391,20 @@ def _check_mesh(rows, rules, tolerance: float = 0.0, unit: str = "") -> list[Fin
             # IsManifold, which give different answers across rhino3dm versions for the
             # same degenerate mesh. Not capped by max_faces (O(F)).
             try:
-                counts = mesh_checks.edge_face_counts(*_rh.mesh_arrays(geom))
+                arrays = _rh.mesh_arrays(geom)
+                counts = mesh_checks.edge_face_counts(*arrays)
+                hollow = (want_closed and mesh_checks.closed_from_counts(counts)
+                          and not mesh_checks.encloses_volume(*arrays))
             except Exception as exc:
                 out.append(_tool_error("the closed and manifold checks", exc, oid, otype, layer))
             else:
                 if want_closed and not mesh_checks.closed_from_counts(counts):
                     out.append(Finding(sev, "mesh_not_closed", "Mesh is not closed (it has naked edges).",
                                        oid, otype, layer))
+                elif hollow:
+                    out.append(Finding(sev, "mesh_not_closed",
+                                       "Mesh is not closed (its faces enclose no volume: faces lie on top "
+                                       "of each other, as in a doubled open surface).", oid, otype, layer))
                 if want_manifold and max(counts.values(), default=0) > 2:
                     out.append(Finding(sev, "mesh_non_manifold",
                                        "Mesh is non-manifold (an edge is shared by more than two faces).",
