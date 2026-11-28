@@ -32,7 +32,7 @@ def test_readme_documents_exit_codes_footer_and_install():
         "This report does not repair models and is not a substitute for Check or for your own review.")
     assert "Python 3.10–3.14" in README and "Windows, macOS, or Linux" in README
     assert "pip install inspect3dm" not in README  # no public index install
-    assert "git clone https://github.com/ferall0gic/LIMENLABSPUBLIC.git" in README
+    assert "git clone https://github.com/limenlabsdev/LIMENLABSPUBLIC.git" in README
     assert "python -m pip install ./inspect3dm" in README
     assert 'python -m pip install -e "./inspect3dm[test]"' in README
     assert "There is no PyPI or Food4Rhino listing" in README
@@ -43,7 +43,7 @@ def test_readme_documents_exit_codes_footer_and_install():
     assert "LIMEN" not in before_install
     install_body, _, tail = rest.partition("## Report issues and license")
     stripped = install_body.replace(
-        "https://github.com/ferall0gic/LIMENLABSPUBLIC.git", ""
+        "https://github.com/limenlabsdev/LIMENLABSPUBLIC.git", ""
     ).replace("LIMENLABSPUBLIC", "")
     assert "LIMEN" not in stripped
     assert "LIMEN Labs Public" in tail

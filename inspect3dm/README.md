@@ -22,7 +22,7 @@ Requires Python 3.10–3.14 on Windows, macOS, or Linux (the versions and platfo
 There is no PyPI or Food4Rhino listing. Install from a checkout of this repository:
 
 ```text
-git clone https://github.com/ferall0gic/LIMENLABSPUBLIC.git
+git clone https://github.com/limenlabsdev/LIMENLABSPUBLIC.git
 cd LIMENLABSPUBLIC
 python -m pip install ./inspect3dm
 ```
