@@ -1,6 +1,6 @@
 # 3dm-diff
 
-> **v0.1.0, alpha.** Part of [LIMEN Labs Public](https://github.com/limenlabsdev/LIMENLABSPUBLIC). Tested on synthetic files only; please report what you find in an issue.
+> **v0.1.1, alpha.** Part of [LIMEN Labs Public](https://github.com/limenlabsdev/LIMENLABSPUBLIC). Tested on synthetic files only; please report what you find in an issue.
 
 `3dm-diff` compares two Rhino `.3dm` files without Rhino and tells you what changed between them: objects added, removed, or changed (geometry, layer, name, user text), layers added, removed, renamed, or restyled, and document settings and document user text. It prints Markdown for people or JSON for scripts, uses `diff`-style exit codes, and can act as a **git textconv driver**, so `git diff` on a `.3dm` shows readable line changes instead of "Binary files differ".
 
@@ -51,14 +51,12 @@ git diff model.3dm
 
 `--textconv` prints one line per setting, layer, and object, sorted by layer, type, and ID, so a revision shows up as `-`/`+` lines. Each object line has a 12-character geometry hash.
 
-### Unreleased changes on main
-
-These are on `main` and not in the released v0.1.0.
+### New in 0.1.1
 
 **Archive provenance.** The Markdown report names each file's Rhino version after the tool line, and adds a `Note:` line when a file is newer than the installed `rhino3dm` (notes never change the exit code):
 
 ```text
-3dm-diff 0.1.0, rhino3dm 8.35.0.
+3dm-diff 0.1.1, rhino3dm 8.35.0.
 Old: tests/data/inventory_v8.3dm (Rhino 8 file, archive version 80)
 New: tests/data/line_v9.3dm (Rhino 9 file, archive version 90)
 
@@ -90,19 +88,19 @@ object InsideBlockOnly LineCurve a5922a47-28b5-7247-b467-450f628e2e02 geom=86c0c
 - In `summary`: `block_definition_objects_added`, `block_definition_objects_removed`, `block_definition_objects_changed`, `block_definition_objects_reidentified`, `block_definition_objects_unchanged`. The `objects_*` keys count model objects only.
 - Each object entry under `objects` (`added`, `removed`, `changed`, `reidentified`) has `"block_definition": true` or `false`.
 
-**rhino3dm 9.** The pin is still `rhino3dm>=8,<9`, and the released v0.1.0 does not support rhino3dm 9. On main, the test suite passes with `rhino3dm` 9.2.0b2 (a pre-release) on Linux, as well as with 8.35.0. That is automated testing of the Python library only: no file saved by Rhino 9 itself has been checked, and results have not been compared with the Rhino application. A one-line model written by rhino3dm 8 and by rhino3dm 9 diffs as identical (`tests/data/line_v9.3dm`).
+**rhino3dm 9.** The pin stays `rhino3dm>=8,<9`, so `pip` installs rhino3dm 8.x. The automated test suite also passes against the `rhino3dm` 9.2.0b2 pre-release on Linux, as well as with 8.35.0. That is the only Rhino 9 testing: nothing has been verified in Rhino 9 or in any Rhino application, and no file saved by Rhino 9 itself has been checked. A one-line model written by rhino3dm 8 and by rhino3dm 9 diffs as identical (`tests/data/line_v9.3dm`).
 
 ## Single-model reports
 
 | Command | JSON output |
 |---|---|
 | `3dm-views model.3dm` | Saved named views in archive order, with projection type, camera location in model coordinates, and direction and up vectors as stored. Excludes ordinary working viewports. Returns an empty array for a model without named views. |
-| `3dm-layers model.3dm` | One row per layer with its ID, full path, visibility, lock state and direct object count. Includes empty layers. Unresolved layer indices have their own row with null ID and path. Counts are from the saved object table, without expanding block placements. On main (unreleased), `objects` counts model objects only and a new key `block_definition_objects` counts geometry stored inside block definitions, so a layer used only inside a block shows `"objects": 0, "block_definition_objects": 1`. |
+| `3dm-layers model.3dm` | One row per layer with its ID, full path, visibility, lock state and direct object count. Includes empty layers. Unresolved layer indices have their own row with null ID and path. Counts are from the saved object table, without expanding block placements. Since 0.1.1, `objects` counts model objects only and a new key `block_definition_objects` counts geometry stored inside block definitions, so a layer used only inside a block shows `"objects": 0, "block_definition_objects": 1`. |
 | `3dm-tags model.3dm` | Document user text plus object IDs, names and attribute user strings for tagged objects. Geometry-attached user data is outside its scope. Rows for geometry stored inside a block definition carry `"block_definition": true`. |
 | `3dm-duplicates model.3dm` | Groups of object IDs with the same SHA-256 digest of serialized geometry, regardless of layer or attribute name. Distinct serializations of visually identical shapes may differ. Objects the library cannot hash appear in a separate list. Geometry stored inside block definitions is never grouped (it cannot be selected in the model); `block_definition_objects_skipped` counts it. |
 
 
-`python -m pip install ./3dm-diff` installs them with `3dm-diff`. They were added after the 0.1.0 release and are not in a tagged release yet, so install from a checkout of `main`. They have no `--version` option; `3dm-diff --version` gives the package and `rhino3dm` versions. Redirect stdout to save a report. Successful reads exit 0, including empty results. Invalid input exits 2 with a diagnostic on stderr. These tools read the file without modifying it. On main (unreleased), if the installed `rhino3dm` has an API shape a command does not handle, it prints one line to stderr naming the command and the `rhino3dm` version (`3dm-layers: could not read model data with rhino3dm <version> (<error>). Please report this.`) and exits 2 instead of printing a traceback.
+`python -m pip install ./3dm-diff` installs them with `3dm-diff`. They are new in 0.1.1. They have no `--version` option; `3dm-diff --version` gives the package and `rhino3dm` versions. Redirect stdout to save a report. Successful reads exit 0, including empty results. Invalid input exits 2 with a diagnostic on stderr. These tools read the file without modifying it. If the installed `rhino3dm` has an API shape a command does not handle, it prints one line to stderr naming the command and the `rhino3dm` version (`3dm-layers: could not read model data with rhino3dm <version> (<error>). Please report this.`) and exits 2 instead of printing a traceback.
 
 Example: `3dm-layers rev1.3dm` on the synthetic fixture from `scripts/make_fixtures.py` (first two of three rows; `index` is the layer table index):
 
@@ -114,7 +112,8 @@ Example: `3dm-layers rev1.3dm` on the synthetic fixture from `scripts/make_fixtu
     "path": "A-WALL",
     "objects": 3,
     "visible": true,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   },
   {
     "id": "10000000-0000-4000-8000-000000000002",
@@ -122,7 +121,8 @@ Example: `3dm-layers rev1.3dm` on the synthetic fixture from `scripts/make_fixtu
     "path": "A-DOOR",
     "objects": 1,
     "visible": true,
-    "locked": false
+    "locked": false,
+    "block_definition_objects": 0
   }
 ]
 ```
@@ -136,13 +136,12 @@ Example: `3dm-layers rev1.3dm` on the synthetic fixture from `scripts/make_fixtu
 ## Limits (read before relying on it)
 
 - Tested on synthetic files generated with `rhino3dm` 8.35.0 on Linux only. Not tested on files saved by different Rhino versions. Equal geometry may serialize differently across versions; that would appear as a geometry change with the same bounding box.
-- Block definitions as records (name, description) are not compared; on main, the geometry stored inside them is compared and marked as block-definition geometry. Annotations' text content, materials, views, and plug-in data are not compared.
+- Block definitions as records (name, description) are not compared; since 0.1.1, the geometry stored inside them is compared and marked as block-definition geometry. Annotations' text content, materials, views, and plug-in data are not compared.
 - Object geometry that `rhino3dm` cannot read is shown as type `Unknown` with no hash.
 - No GUI, no network, no telemetry.
 
-### Known issues (unreleased, on main)
+### Known issues in 0.1.1
 
-- `3dm-duplicates` and `3dm-tags` do not yet separate block-definition geometry: identical geometry inside a definition and in the model is grouped together as duplicates, and user text on definition geometry is listed like a model object.
 - A file whose header has been damaged to an archive version that no Rhino writes (for example 99) can be read as an almost empty model, with a placeholder layer whose ID changes on every read.
 
 ## Report issues

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-11-28)
 
 - New commands: `ghx-deps-diff` (dependency changes between two revisions), `ghx-groups` (canvas groups and members), `ghx-notes` (Panel and Scribble text) and `ghx-wires` (wire endpoints). They report the package version through `ghx-deps --version` only.
 - `--yak`: report which plug-ins a definition records publish a build for a target Rhino major (default 9) on the Yak package server. Matching is by plug-in Id, then exact name; nothing is guessed. Statuses describe published builds, not tested compatibility. Network use is opt-in; responses can be cached (`--yak-cache`) and replayed offline (`--yak-offline`).

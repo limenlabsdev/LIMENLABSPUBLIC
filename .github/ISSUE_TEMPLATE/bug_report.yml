@@ -10,7 +10,7 @@ body:
     id: tool
     attributes:
       label: Tool
-      options: ["inspect3dm (3dm-inspect)", "3dm-diff", "3dm-layers, 3dm-tags or 3dm-duplicates", "ghx-deps", "ghx-deps-diff, ghx-groups, ghx-notes or ghx-wires"]
+      options: ["inspect3dm (3dm-inspect)", "3dm-diff", "3dm-layers, 3dm-tags, 3dm-duplicates or 3dm-views", "ghx-deps", "ghx-deps-diff, ghx-groups, ghx-notes or ghx-wires"]
     validations:
       required: true
   - type: input
@@ -18,7 +18,7 @@ body:
     attributes:
       label: Output of `--version`
       description: "Run it on the package command: 3dm-inspect, 3dm-diff or ghx-deps. The newer report commands have no --version option."
-      placeholder: "3dm-inspect 0.2.0, rhino3dm 8.35.0"
+      placeholder: "3dm-inspect 0.2.1, rhino3dm 8.35.0"
     validations:
       required: true
   - type: input

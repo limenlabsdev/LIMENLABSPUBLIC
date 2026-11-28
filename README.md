@@ -6,11 +6,11 @@ Open-source research and tools for computational design and architectural softwa
 
 | Tool | What it does | Version |
 |---|---|---|
-| [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits) | v0.2.0 |
-| [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.0 |
+| [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits) | v0.2.1 |
+| [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.1 |
 | [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` needs; allowlist CI gate; optional Rhino 9 readiness lookup | v0.2.0 |
 
-Version is the latest tagged release. `main` also has three newer `3dm-diff` report commands (see [Additional handoff tools](#additional-handoff-tools)) that are not in a tagged release yet.
+Version is the latest tagged release. Rhino 9 status: the automated test suite also passes against the `rhino3dm` 9.2.0b2 pre-release on Linux. That is the only Rhino 9 testing. Nothing has been verified in Rhino 9 or in any Rhino application, and no file saved by Rhino 9 itself has been checked. The dependency pin stays `rhino3dm>=8,<9`, so `pip` installs rhino3dm 8.x.
 
 All three are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing). They work offline; the only network use is `ghx-deps --yak`, which you have to ask for.
 
@@ -67,7 +67,7 @@ ghx-deps definitions/ --yak --fail-on no-rh9-build   # uses the network
 
 ## Additional handoff tools
 
-The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each command accepts one file and prints JSON. `ghx-deps-diff` compares two `.ghx` files, and `ghx-groups` prints a text outline unless you add `--json`. These eight commands are on `main` only, not in a tagged release yet. They have no `--version` option: use `3dm-diff --version` or `ghx-deps --version` when you report a problem.
+The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each command accepts one file and prints JSON. `ghx-deps-diff` compares two `.ghx` files, and `ghx-groups` prints a text outline unless you add `--json`. The `3dm-*` commands are new in 3dm-diff 0.1.1 and the `ghx-*` ones in ghx-deps 0.2.0. They have no `--version` option: use `3dm-diff --version` or `ghx-deps --version` when you report a problem.
 
 ## License
 

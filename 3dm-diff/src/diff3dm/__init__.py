@@ -4,7 +4,7 @@ Installs the ``3dm-diff`` command. Reads files with rhino3dm (openNURBS);
 Rhino is not required and files are never modified.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 TOOL_NAME = "3dm-diff"
 
 from .snapshot import Snapshot, load_snapshot  # noqa: E402

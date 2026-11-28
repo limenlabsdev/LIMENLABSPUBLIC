@@ -49,7 +49,7 @@ It prints this report and exits with code 1, because the sample contains one inv
 ```text
 Result: fail. 1 file inspected (0 pass, 1 fail); 1 error, 1 warning.
 
-3dm-inspect 0.2.0, rhino3dm 8.35.0. Profile: default. Fail on: error.
+3dm-inspect 0.2.1, rhino3dm 8.35.0. Profile: default. Fail on: error.
 
 ## samples/sample.3dm
 
@@ -121,7 +121,7 @@ An empty folder exits 2, so CI cannot pass when nothing was inspected:
 No .3dm files found in 'exports/'. Check the path, or pass a .3dm file directly.
 ```
 
-### Informational findings (unreleased, on main)
+### Informational findings (new in 0.2.1)
 
 Some findings have severity `info` and appear in the table as `Info` rows. They never count as errors or warnings, never change the run result, and never change the exit code (with any `--fail-on`):
 
@@ -136,7 +136,7 @@ With `--fail-on error` or `warning`, these skips do not fail a run. If your gate
 
 Every run has `tool` (`3dm-inspect`), `tool_version`, `rhino3dm_version`, `profile`, `fail_on`, `generated_at`, `validation_basis` (`openNURBS via rhino3dm; may differ from Rhino Check`), `summary` (`result` is one of `pass`, `fail`, `report`, `incomplete`; also `exit_code`, file counts, `errors`, `warnings`), and `files`. Each file has `path`, `status` (`pass`, `fail`, or `unreadable`), units and tolerances (raw values plus `*_display` strings in model units and degrees), `summary`, `findings`, and `next_steps` when there is a Rhino command to point to. An unreadable file has a `message` instead of settings. Each finding has `severity` (`error`, `warning`, or `info`), `rule`, `object_id`, `object_type`, `layer`, and `message`. Findings from the v0.2 `short_edges` and `extents` rules also have `measured` and `threshold` (in model units), `units`, and `certainty` (`certain`, `uncertain`, or `near_threshold`); other findings are unchanged from v0.1.
 
-Unreleased changes on main (JSON `schema_version` `"1.2"`; additive only, no field was removed or renamed; v0.2.0 reports have no `schema_version` field and count as 1.0):
+Changes in 0.2.1 (JSON `schema_version` `"1.2"`; additive only, no field was removed or renamed; v0.2.0 reports have no `schema_version` field and count as 1.0):
 
 - Top-level `schema_version`.
 - Per file, a `file` block: `archive_version` (the 3dm archive version, e.g. `80`), `rhino_version` (e.g. `8`), `created_by` and `last_edited_by` (empty strings when the file does not record them). Present for unreadable files too when the header could be read.
@@ -178,13 +178,13 @@ When `short_edges` or `extents` is on and the model has no units (or custom unit
 
 - **validity**: openNURBS `IsValidWithLog` on every object; the openNURBS message is reported unedited, with object ID, type, and layer full path.
 - **document**: warns when units are none or unset, or not in `allowed_units`; when absolute tolerance is outside `absolute_tolerance_min`–`absolute_tolerance_max` (default 0.0001–0.01, in model units, following McNeel forum guidance); and when angle tolerance (in degrees) is outside an optional range.
-- **mesh**: `Mesh` objects only. Closed, manifold, degenerate faces, duplicate faces and short edges; see [Mesh checks](#mesh-checks-unreleased-on-main) for what each finding means, its thresholds, and how to fix it. (Released v0.2.0 has only `mesh_not_closed`, using openNURBS `IsClosed`, and `mesh_non_manifold`.)
+- **mesh**: `Mesh` objects only. Closed, manifold, degenerate faces, duplicate faces and short edges; see [Mesh checks](#mesh-checks-new-in-021) for what each finding means, its thresholds, and how to fix it. (v0.2.0 had only `mesh_not_closed`, using openNURBS `IsClosed`, and `mesh_non_manifold`.)
 - **short_edges** (v0.2): every Brep edge (Extrusions are converted to their Brep form) and, with `include_curves = true`, every loose curve (each segment of polylines and polycurves) shorter than `min_length_mm`, converted to model units. rhino3dm has no curve-length function, so the tool brackets each length: a lower bound from sampled chords and an upper bound from the NURBS control polygon. If the upper bound is below the minimum the finding is `certain`; if the bounds straddle it, `uncertain`. Lengths up to `near_band` (default 10%) above the minimum get a `near_threshold` warning. An edge that cannot be read is reported as `short_edges_unmeasured`, not skipped silently.
 - **extents** (v0.2): each object's bounding box (rhino3dm's `GetBoundingBox()`, which can be slightly larger than the geometry) is checked for its farthest corner from the world origin against `max_distance_from_origin_mm`, and the whole model's bounding-box diagonal against `max_total_extent_mm`. Distances are from the Rhino world origin; where the geometry lands in Revit also depends on how the file is positioned on import.
 - **document `*_mm` keys** (v0.2): `absolute_tolerance_min_mm` / `absolute_tolerance_max_mm` are converted to model units; when set and the units are known, each replaces the model-unit key on the same side. `tolerance_severity` sets a separate severity for tolerance findings.
 - **layers**: each layer name (not the full path) must match `name_pattern` (empty by default: no naming convention); a layer is empty when neither it nor its sublayers hold objects; objects whose layer index does not resolve to a layer; optionally objects on a layer named in `default_layer_names`.
 
-### Mesh checks (unreleased, on main)
+### Mesh checks (new in 0.2.1)
 
 These run only when `[rules.mesh]` is enabled: on in the `strict` profile, off in `default` and `revit`. They look at `Mesh` objects only (not Breps, Extrusions or SubD). Vertex positions are read in double precision and compared exactly: two vertices are "the same point" only when their stored coordinates are identical, with no welding tolerance. The face-level checks are named after categories in Rhino's mesh Check, but the definitions and thresholds below are ours and have **not** been compared with Rhino's `Check` or `CheckMesh` on a Rhino host.
 
@@ -196,7 +196,7 @@ These run only when `[rules.mesh]` is enabled: on in the `strict` profile, off i
 | `mesh_duplicate_faces` | `severity` | a face has the same corner positions as an earlier face | mesh, with `count` and up to 10 `faces` |
 | `mesh_short_edges` | `short_edge_severity` (warning in every profile) | an edge is shorter than the limit (model absolute tolerance × `short_edge_factor`, or `short_edge_length_mm`) | mesh, with `count`, `measured`, `threshold` |
 | `mesh_checks_skipped` | info | the mesh has more than `max_faces` faces; degenerate, duplicate and short-edge checks were not run on it | mesh |
-| `mesh_short_edges_skipped` | info | no usable limit for `mesh_short_edges` in this file (see [Informational findings](#informational-findings-unreleased-on-main)) | file |
+| `mesh_short_edges_skipped` | info | no usable limit for `mesh_short_edges` in this file (see [Informational findings](#informational-findings-new-in-021)) | file |
 
 How each one is computed:
 
@@ -352,15 +352,15 @@ flag_objects_on_default_layer = true
 3dm-inspect exports/ --profile examples/office-profile.toml
 ```
 
-On main, `enabled = true` under `[rules.mesh]` also turns on the degenerate-face, duplicate-face and short-edge checks; switch them off one by one with `check_degenerate_faces`, `check_duplicate_faces` or `check_short_edges` (see [Mesh checks](#mesh-checks-unreleased-on-main)).
+Since 0.2.1, `enabled = true` under `[rules.mesh]` also turns on the degenerate-face, duplicate-face and short-edge checks; switch them off one by one with `check_degenerate_faces`, `check_duplicate_faces` or `check_short_edges` (see [Mesh checks](#mesh-checks-new-in-021)).
 
 The built-in profiles are in [src/inspect3dm/profiles/](src/inspect3dm/profiles/) and list every key. A profile with a typo, an unknown key, a bad regular expression, a minimum above its maximum, or invalid TOML stops the run with a specific message and exit 2.
 
-## rhino3dm 9 (unreleased, on main)
+## rhino3dm 9 status
 
-The dependency pin is still `rhino3dm>=8,<9`, and the released v0.2.0 does not support rhino3dm 9. On main, every `rhino3dm` call whose shape changed in 9.x goes through one feature-detecting module, and the test suite passes with `rhino3dm` 9.2.0b2 (a pre-release) on Linux, as well as with 8.35.0. That is automated testing of the Python library only: no file saved by Rhino 9 itself has been checked, and results have not been compared with the Rhino application. Reports under 9.x can differ from 8.x: for example, a Rhino 9 file read with 9.x gets no `archive_newer_than_reader` finding.
+The dependency pin stays `rhino3dm>=8,<9`, so `pip` installs rhino3dm 8.x. Every `rhino3dm` call whose shape changed in 9.x goes through one feature-detecting module, and the automated test suite also passes against the `rhino3dm` 9.2.0b2 pre-release on Linux, as well as with 8.35.0. That is the only Rhino 9 testing: nothing has been verified in Rhino 9 or in any Rhino application, and no file saved by Rhino 9 itself has been checked. Reports under 9.x can differ from 8.x: for example, a Rhino 9 file read with 9.x gets no `archive_newer_than_reader` finding.
 
-### Known issues (unreleased, on main)
+### Known issues in 0.2.1
 
 - A file whose header has been damaged to an archive version that no Rhino writes (for example 99) can be read as an almost empty model and reported as `pass` with 0 objects, exit 0.
 - For a very short unreadable file (header only), the JSON `file` block has `archive_version` `null` under rhino3dm 8.x but a value under 9.x, and only 9.x prints the "File format" line.
