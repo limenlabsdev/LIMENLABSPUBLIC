@@ -7,6 +7,9 @@
 - JSON: each file entry gains `source_format` (`"ghx"` or `"gh"`) and `warnings`; `.gh` entries also gain `reader` (`best_effort: true`). Existing keys and `schema_version` are unchanged. Markdown marks `.gh` files as read with the best-effort reader and lists warnings.
 - Python API: `Manifest` gains `source_format` and `warnings`; `read_definition(path, allow_gh=False)` and the new `load_definition()`; module `ghxdeps.ghio_binary` with `read_gh_tree()` and `Limits`.
 - `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only.
+- Clusters (`.gh` and `.ghx`): `ghx-deps` and `ghx-deps-diff` now open each cluster's stored definition, including clusters inside clusters, with the same reader and limits (depth 16, 10,000 clusters, shared size and item totals). Plug-in libraries recorded only inside a cluster are merged into the library list (JSON `"cluster_only": true`, only when true), so the allowlist, `--installed`, `--yak`, `--fail-on` and `ghx-deps-diff` see them; absolute file paths inside clusters are merged into `file_references`. New JSON key `cluster_scan` per file; `ghx-deps-diff` reports `cluster_component` changes. Existing keys keep their meaning.
+- **Behaviour change:** a cluster that cannot be opened makes the file "not read" (exit 2) instead of being ignored. `--no-clusters` restores top-level-only reading.
+- The default limit on items and chunks in a `.gh` is 1,000,000 in total (was 5,000,000), shared by all clusters; the largest public sample we have has about 30,000.
 
 ## 0.2.1 (2026-11-29)
 

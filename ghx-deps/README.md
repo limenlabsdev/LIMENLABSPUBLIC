@@ -139,7 +139,7 @@ Valid input exits 0, including a canvas with zero sliders. Invalid input exits 2
 ## What it reads, and what it can't see
 
 - **Libraries** come from the definition's own `GHALibraries` list, which Grasshopper writes when it saves. If an older Grasshopper didn't record a library, `ghx-deps` can't report it.
-- **Components** are counted by their stored name and type GUID at the top level of the canvas. Plug-ins used only inside a **cluster** may be missing from the component counts. Clusters are counted so you can check them by hand.
+- **Components** are counted by their stored name and type GUID at the top level of the canvas. Components inside **clusters** are reported separately; see [Clusters](#clusters).
 - **Script components** (C#, VB, Python) are flagged by name. Libraries their code imports are not detected.
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
 - **Binary `.gh` files** are read with a best-effort reader; see the next section.
@@ -156,11 +156,20 @@ Grasshopper saves `.gh` by default. Its binary format is not documented, so ghx-
 - **All or nothing.** A `.gh` is read completely or not at all. If it is damaged, truncated, uses a value type the reader does not know, or goes over a limit, it is reported as not read with the reason (exit 2), never as a partial result. In that case, open it in Grasshopper, use File > Save As, choose `.ghx`, and run again.
 - **Format by content.** The first bytes decide, not the file name: a `.ghx` that is really binary is read as `.gh`, and a `.gh` that is really XML is read as `.ghx`, each with a warning.
 - **Reports.** In Markdown, the file heading says "(binary .gh, best-effort reader)" and warnings are listed under it. In JSON, every file entry has `source_format` (`"ghx"` or `"gh"`) and `warnings` (a list, usually empty); `.gh` entries also have `"reader": {"name": "ghio-binary", "version": 1, "best_effort": true}`. Existing keys are unchanged.
-- **Limits** (hostile files): 256 MiB on disk, 256 MiB after decompression (checked while decompressing), 64 levels of nesting, 1,000,000 items or sub-chunks per chunk and 5,000,000 in total. Lengths and counts are checked against the bytes that are left. The limits can be changed from Python (`ghxdeps.ghio_binary.Limits`), not from the command line.
-- **Not interpreted:** byte arrays, bitmaps and internalised geometry (only their length is kept), and the contents of clusters.
+- **Limits** (hostile files): 256 MiB on disk, 256 MiB after decompression (checked while decompressing), 64 levels of nesting, 1,000,000 items or sub-chunks per chunk and 1,000,000 in total (all clusters together; about 0.3 GB of memory per million in our measurement). Lengths and counts are checked against the bytes that are left. The limits can be changed from Python (`ghxdeps.ghio_binary.Limits`), not from the command line.
+- **Not interpreted:** byte arrays, bitmaps and internalised geometry (only their length is kept). The one exception is a cluster's stored definition, see [Clusters](#clusters).
 - **Which commands:** `ghx-deps` and `ghx-deps-diff` read `.gh`. `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only and exit 2 on `.gh`.
 - **Checked against:** two openly published definitions that are available as both `.gh` and `.ghx` give the same libraries, components and file paths from either file; eleven public `.gh` files (Grasshopper 0.9.76 to 1.0.8) are read completely. These files are not included. To run the same check on your own files, put `.gh` files (with a `.ghx` of the same name, if you have one) in a folder and run `GHXDEPS_GH_SAMPLES=folder python -m pytest ghx-deps/tests -k real_samples`.
 - **Not checked:** `.gh` files saved by Rhino 9, and nine value types that did not occur in any sample.
+
+## Clusters
+
+A cluster stores its inner definition as a byte array (`ClusterDocument`): in a `.gh` the same raw-deflate archive as the file, in a `.ghx` that archive as base64 text. `ghx-deps` and `ghx-deps-diff` open these with the same reader and the same limits, including clusters inside clusters, and add what they find:
+
+- **Libraries.** Some files record a plug-in library inside a cluster that the top-level `GHALibraries` does not list. Those are merged into the library list (so `--allowlist`, `--installed`, `--yak`, `--fail-on` and `ghx-deps-diff` see them) and marked `"cluster_only": true` in JSON (the key appears only when true) and "(only inside clusters)" in Markdown. Some saves record no library list inside clusters at all; then the components below are all the report can show, and a plug-in used only inside such a cluster can still be missing.
+- **Components, scripts and paths.** Each file entry in JSON has a new `cluster_scan` object: `enabled`, `documents` (cluster archives opened), `max_depth`, `object_count`, `components` (name, GUID, count), `cluster_only_components`, `script_components`, `libraries`, `cluster_only_libraries` and `cluster_only_file_references`. Absolute file paths found inside clusters are also merged into `file_references`. The top-level `object_count`, `components`, `script_components` and `clusters` keep their meaning (top level only). `clusters` still counts objects named "Cluster"; a renamed cluster is counted in `cluster_scan.documents` but not there. `ghx-deps-diff` reports changes in cluster components as kind `cluster_component`.
+- **All or nothing, again.** If a cluster cannot be opened (damaged, over a limit, nested more than 16 levels, more than 10,000 clusters in a file, or the whole file over the size and item totals, which all clusters share), the file is reported as not read with the cluster's position and the reason, and the exit code is 2. A definition that was only partly checked must not pass a gate. `ghx-deps --no-clusters` reads the top level only, as before, and says in the report that cluster contents were not read.
+- **Not checked:** which plug-in a component belongs to when no library is recorded (the file stores only a component's name and GUID); `.ghx` cluster streams were checked on three openly published files and `.gh` clusters on three, not on files saved by Rhino 9.
 
 ## Known issues
 
