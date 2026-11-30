@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-11-29)
+
+- New command: `ghx-sliders` lists the nickname, instance ID, saved value, minimum and maximum of each top-level Number Slider in a `.ghx`. Numeric fields stay strings. Missing fields are null in JSON and `?` in text. Cluster interiors are not read. Tested against a committed fixture that follows the public GH_IO XML layout of that component (not a file saved by Grasshopper itself).
+
+
 ## 0.2.0 (2026-11-28)
 
 - New commands: `ghx-deps-diff` (dependency changes between two revisions), `ghx-groups` (canvas groups and members), `ghx-notes` (Panel and Scribble text) and `ghx-wires` (wire endpoints). They report the package version through `ghx-deps --version` only.

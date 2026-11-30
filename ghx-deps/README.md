@@ -82,7 +82,7 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 
 ## Commands in this package
 
-`python -m pip install ./ghx-deps` installs five commands. All read `.ghx` (XML) only and never modify the file.
+`python -m pip install ./ghx-deps` installs six commands. All read `.ghx` (XML) only and never modify the file.
 
 | Command | What it reports | Output |
 |---|---|---|
@@ -91,8 +91,9 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 | `ghx-groups` | Named canvas groups and their direct members | Text outline or JSON |
 | `ghx-notes` | Saved Panel and Scribble text | JSON |
 | `ghx-wires` | Saved wire endpoints and the objects that own them | JSON |
+| `ghx-sliders` | Saved Number Slider nicknames, values and ranges | Text or JSON |
 
-`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` are new in 0.2.0. They have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak`, `--installed` and `--fail-on` belong to `ghx-deps` only.
+`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added in 0.2.0. `ghx-sliders` is new in 0.2.1. These extra commands have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak`, `--installed` and `--fail-on` belong to `ghx-deps` only.
 
 ### Compare two revisions
 
@@ -127,6 +128,12 @@ Use `ghx-groups design.ghx` for a text outline of the groups on the top-level ca
 - `ghx-wires design.ghx` exports one row per serialized source reference with source and target port IDs, names and owning objects. It reads standalone parameters and the legacy and ParameterData component port layouts. Unknown source IDs remain visible with a null source. It does not traverse cluster interiors or run the solver.
 
 Both commands emit a JSON array to stdout in archive order. Redirect output to a file to keep a report. An empty report is a successful read (exit 0). Unreadable or invalid definitions exit 2 and write a diagnostic to stderr.
+
+### Review slider settings
+
+Run `ghx-sliders design.ghx` to see each top-level Number Slider's nickname, instance ID, saved value, minimum and maximum. The ID distinguishes sliders with the same nickname. Add `--json` for an array in archive order. Numeric fields are strings, so the exact saved text is kept. Missing values appear as null in JSON and as `?` in text. The command reads the saved definition without running it. Sliders inside cluster definitions are outside its scope. It recognises only Grasshopper's built-in Number Slider type (`57da07bd-ecab-415d-9d86-af36d7073abc`), not other slider-like components.
+
+Valid input exits 0, including a canvas with zero sliders. Invalid input exits 2 with a diagnostic on stderr.
 
 ## What it reads, and what it can't see
 

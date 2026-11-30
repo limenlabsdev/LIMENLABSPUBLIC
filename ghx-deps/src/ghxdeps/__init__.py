@@ -4,7 +4,7 @@ Installs the ``ghx-deps`` command. Standard library only; Rhino and
 Grasshopper are not required, and files are never modified.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 TOOL_NAME = "ghx-deps"
 
 from .manifest import Library, Manifest, read_manifest  # noqa: E402

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ghxdeps"
-version = "0.2.0"
+version = "0.2.1"
 description = "Headless dependency manifest for Grasshopper .ghx definitions (plug-ins, components, file paths)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,6 +24,7 @@ ghx-deps-diff = "ghxdeps.diff:main"
 ghx-groups = "ghxdeps.groups:main"
 ghx-notes = "ghxdeps.canvas:notes_cli"
 ghx-wires = "ghxdeps.canvas:wires_cli"
+ghx-sliders = "ghxdeps.sliders:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
