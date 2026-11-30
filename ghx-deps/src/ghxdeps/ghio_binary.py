@@ -21,11 +21,19 @@ Hostile input: every length and count is checked against the bytes that are left
 inflation stops at a size limit, nesting depth and node totals are capped, and
 any failure raises :class:`GhBinaryError`. A file is either read completely or
 not at all; there is no partial result. Byte arrays, bitmaps and nested cluster
-archives are never interpreted (only their length is kept). No code is executed.
+archives are never interpreted (only their length is kept), with one exception:
+a ``ClusterDocument`` byte array is itself a raw-deflate archive of the same layout
+(one cluster's inner definition). :func:`open_clusters` opens those with the same
+reader and the same :class:`Limits`; the nesting depth, the total inflated bytes and
+the total item/chunk count are shared across all nesting levels, and any cluster that
+cannot be read raises :class:`GhBinaryError` (never a silent partial result). No code
+is executed.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import codecs
 import re
 import struct
@@ -40,6 +48,7 @@ SEEN_ARCHIVE_VERSIONS = ("0.2.",)   # ArchiveVersion prefixes seen in testing
 MIB = 1024 * 1024
 MIN_ITEM_BYTES = 10    # name length byte + index + type code + 1-byte value
 MIN_CHUNK_BYTES = 13   # name length byte + index + item count + chunk count
+CLUSTER_ITEM = "ClusterDocument"
 
 
 class GhBinaryError(Exception):
@@ -54,8 +63,19 @@ class Limits:
     max_depth: int = 64
     max_items_per_chunk: int = 1_000_000
     max_chunks_per_chunk: int = 1_000_000
-    max_total_nodes: int = 5_000_000
+    max_total_nodes: int = 1_000_000
     inflate_step_bytes: int = 1 * MIB
+    max_cluster_depth: int = 16        # clusters inside clusters; the top-level definition is depth 0
+    max_clusters: int = 10_000         # cluster archives opened in one file, all levels together
+
+
+class _Budget:
+    """Totals shared by a file and every cluster archive nested in it."""
+
+    def __init__(self) -> None:
+        self.inflated = 0
+        self.nodes = 0
+        self.clusters = 0
 
 
 # Type code -> (type_name, value size in bytes, or None when length-prefixed).
@@ -123,16 +143,17 @@ def detect_format(head: bytes, suffix: str = "") -> str:
     return "xml"
 
 
-def _inflate(raw: bytes, limits: Limits, warnings: list[str]) -> bytearray:
+def _inflate(raw: bytes, limits: Limits, warnings: list[str], budget: _Budget | None = None) -> bytearray:
+    budget = budget or _Budget()
     d = zlib.decompressobj(-15)
     out = bytearray()
     data = raw
     try:
         while not d.eof:
             piece = d.decompress(data, limits.inflate_step_bytes)
-            if len(out) + len(piece) > limits.max_inflated_bytes:
+            if budget.inflated + len(out) + len(piece) > limits.max_inflated_bytes:
                 raise GhBinaryError(f"it inflates to more than {limits.max_inflated_bytes} bytes, "
-                                    "the reader's limit")
+                                    "the reader's limit (all cluster archives in the file count together)")
             out += piece
             data = d.unconsumed_tail
             if not piece and not data:
@@ -143,6 +164,7 @@ def _inflate(raw: bytes, limits: Limits, warnings: list[str]) -> bytearray:
         raise GhBinaryError("the compressed stream is truncated")
     if d.unused_data:
         warnings.append(f"{len(d.unused_data)} byte(s) after the end of the compressed stream were ignored.")
+    budget.inflated += len(out)
     return out
 
 
@@ -177,10 +199,11 @@ def _decimal(b: bytes) -> str:
 
 
 class _Reader:
-    def __init__(self, data: bytearray, limits: Limits):
+    def __init__(self, data: bytearray, limits: Limits, budget: _Budget | None = None):
         self.data, self.end, self.pos, self.limits = data, len(data), 0, limits
-        self.nodes = 0
+        self.budget = budget or _Budget()
         self.bad_utf8 = self.control_chars = False
+        self.cluster_payloads: list[tuple[ET.Element, bytes]] = []   # (item, raw-deflate bytes)
 
     def left(self) -> int:
         return self.end - self.pos
@@ -259,10 +282,10 @@ class _Reader:
         self._check_count("chunk", n_chunks, self.limits.max_chunks_per_chunk, MIN_CHUNK_BYTES, at + 4)
         if n_items * MIN_ITEM_BYTES + n_chunks * MIN_CHUNK_BYTES > self.left():
             raise GhBinaryError(f"the item and chunk counts at offset {at} do not fit in the data left")
-        self.nodes += n_items + n_chunks
-        if self.nodes > self.limits.max_total_nodes:
+        self.budget.nodes += n_items + n_chunks
+        if self.budget.nodes > self.limits.max_total_nodes:
             raise GhBinaryError(f"the archive has more than {self.limits.max_total_nodes} items and chunks, "
-                                "the reader's limit")
+                                "the reader's limit (all cluster archives in the file count together)")
         if n_items:
             items = ET.SubElement(el, "items", count=str(n_items))
             for _ in range(n_items):
@@ -288,18 +311,20 @@ class _Reader:
         if code == 10:
             el.text = self.string()
         elif size is None:
-            self._array(code, el)
+            self._array(code, el, keep=(code == 20 and name == CLUSTER_ITEM))
         else:
             self._fixed(code, self.take(size), el)
         return el
 
-    def _array(self, code: int, el: ET.Element) -> None:
+    def _array(self, code: int, el: ET.Element, keep: bool = False) -> None:
         at = self.pos
         n = self.i32()
         width = 8 if code == 21 else 1
         if n < 0 or n * width > self.left():
             raise GhBinaryError(f"array length {n} at offset {at} does not fit in the data left")
-        self.pos += n * width          # payload is skipped, never interpreted
+        if keep:                       # a cluster's inner archive: opened later by open_clusters()
+            self.cluster_payloads.append((el, bytes(self.data[self.pos:self.pos + n])))
+        self.pos += n * width          # all other payloads are skipped, never interpreted
         ET.SubElement(el, _STREAM_TAG[code], length=str(n))
 
     @staticmethod
@@ -332,12 +357,11 @@ class _Reader:
             raise GhBinaryError(f"unhandled item type code {code}")
 
 
-def parse_gh_bytes(raw: bytes, *, limits: Limits = Limits()) -> tuple[ET.Element, list[str]]:
-    """Parse the bytes of a binary .gh; returns (root ``Archive`` element, warnings)."""
+def _parse(raw: bytes, limits: Limits, budget: _Budget, tag: str = "Archive"):
     warnings: list[str] = []
-    data = _inflate(raw, limits, warnings)
-    reader = _Reader(data, limits)
-    root = reader.chunk(0, "Archive")
+    data = _inflate(raw, limits, warnings, budget)
+    reader = _Reader(data, limits, budget)
+    root = reader.chunk(0, tag)
     if reader.pos != reader.end:
         warnings.append(f"{reader.end - reader.pos} byte(s) after the end of the archive were ignored.")
     if reader.bad_utf8:
@@ -349,10 +373,82 @@ def parse_gh_bytes(raw: bytes, *, limits: Limits = Limits()) -> tuple[ET.Element
         text = ".".join(version.findtext(k) or "" for k in ("Major", "Minor", "Revision"))
         if not text.startswith(SEEN_ARCHIVE_VERSIONS):
             warnings.append(f"Archive version {text} was not seen in testing; the result may be incomplete.")
+    return root, warnings, reader.cluster_payloads
+
+
+def open_clusters(root: ET.Element, pending, *, limits: Limits = Limits(), budget: _Budget | None = None,
+                  warnings: list[str] | None = None) -> int:
+    """Open the cluster archives of ``pending`` (and the ones inside them) into ``root``.
+
+    ``pending`` is a list of ``(item element, raw-deflate bytes)`` for ``ClusterDocument`` items.
+    Each opened archive is attached to its item as ``<cluster depth="N" bytes="B">`` holding the
+    inner archive's root element (named ``Document``), so a cluster's contents have the same
+    shape as a definition's. Works through a queue, not recursion, so nesting costs no stack.
+    Returns the number of cluster archives opened. Raises :class:`GhBinaryError` for the first
+    cluster that cannot be read; the message names its position, never file content.
+    """
+    budget = budget or _Budget()
+    warnings = warnings if warnings is not None else []
+    queue = [(item, payload, 1) for item, payload in pending]
+    opened = 0
+    while queue:
+        item, payload, depth = queue.pop(0)
+        where = f"cluster {opened + 1} (nesting level {depth})"
+        if depth > limits.max_cluster_depth:
+            raise GhBinaryError(f"{where} is nested deeper than the reader's limit of "
+                                f"{limits.max_cluster_depth} cluster levels")
+        budget.clusters += 1
+        if budget.clusters > limits.max_clusters:
+            raise GhBinaryError(f"the file has more than {limits.max_clusters} cluster archives, the reader's limit")
+        try:
+            sub, sub_warnings, inner = _parse(payload, limits, budget, "Document")
+        except GhBinaryError as exc:
+            raise GhBinaryError(f"{where} could not be read: {exc}") from None
+        warnings += [f"{where}: {w}" for w in sub_warnings]
+        holder = ET.SubElement(item, "cluster", depth=str(depth), bytes=str(len(payload)))
+        holder.append(sub)
+        opened += 1
+        queue.extend((i, p, depth + 1) for i, p in inner)
+    return opened
+
+
+def _decode_stream(item: ET.Element) -> bytes | None:
+    """Bytes of a ``.ghx`` byte-array item (base64 text in a ``<stream>`` child), or None if it has none."""
+    stream = item.find("stream")
+    if stream is None:
+        return None
+    text = "".join((stream.text or "").split())
+    try:
+        return base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        raise GhBinaryError("a ClusterDocument stream in the XML is not valid base64") from None
+
+
+def open_xml_clusters(root: ET.Element, *, limits: Limits = Limits(), warnings: list[str] | None = None) -> int:
+    """Open the ``ClusterDocument`` streams of a ``.ghx`` tree (base64 of the same raw-deflate archive)."""
+    pending = []
+    for item in root.iter("item"):
+        if item.get("name") == CLUSTER_ITEM and item.get("type_code") == "20":
+            payload = _decode_stream(item)
+            if payload is not None:
+                pending.append((item, payload))
+    return open_clusters(root, pending, limits=limits, warnings=warnings)
+
+
+def parse_gh_bytes(raw: bytes, *, limits: Limits = Limits(), clusters: bool = True) -> tuple[ET.Element, list[str]]:
+    """Parse the bytes of a binary .gh; returns (root ``Archive`` element, warnings).
+
+    With ``clusters`` (the default) every ``ClusterDocument`` is opened too (see
+    :func:`open_clusters`); one that cannot be read raises :class:`GhBinaryError`.
+    """
+    budget = _Budget()
+    root, warnings, pending = _parse(raw, limits, budget)
+    if clusters and pending:
+        open_clusters(root, pending, limits=limits, budget=budget, warnings=warnings)
     return root, warnings
 
 
-def read_gh_tree(path: str | Path, *, limits: Limits = Limits()) -> tuple[ET.Element, list[str]]:
+def read_gh_tree(path: str | Path, *, limits: Limits = Limits(), clusters: bool = True) -> tuple[ET.Element, list[str]]:
     """Read a binary .gh file; returns (root ``Archive`` element, warnings).
 
     Raises :class:`GhBinaryError` if the file cannot be read completely, and
@@ -368,4 +464,4 @@ def read_gh_tree(path: str | Path, *, limits: Limits = Limits()) -> tuple[ET.Ele
         raise GhBinaryError(f"the file is over the reader's limit of {limits.max_file_bytes} bytes")
     if not raw:
         raise GhBinaryError("the file is empty")
-    return parse_gh_bytes(raw, limits=limits)
+    return parse_gh_bytes(raw, limits=limits, clusters=clusters)

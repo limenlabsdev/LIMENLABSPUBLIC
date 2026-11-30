@@ -47,7 +47,7 @@ def test_json_has_additive_keys(fx, tmp_path, run):
     assert "reader" not in x
     for key in ("libraries", "object_count", "components", "script_components", "clusters", "file_references"):
         assert g[key] == x[key], key
-    assert set(x) - {"source_format", "warnings"} == {
+    assert set(x) - {"source_format", "warnings", "cluster_scan"} == {
         "path", "grasshopper_version", "archive_version", "libraries", "not_allowed", "object_count",
         "components", "script_components", "clusters", "file_references"}
 

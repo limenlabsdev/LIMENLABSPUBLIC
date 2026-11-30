@@ -9,6 +9,7 @@ saved by Grasshopper is checked separately against real samples.
 
 from __future__ import annotations
 
+import base64
 import struct
 import uuid
 import xml.etree.ElementTree as ET
@@ -65,6 +66,9 @@ def value(code: int, el: ET.Element) -> bytes:
         fmt, names = _COMPOSITE[code]
         conv = float if fmt[-1] in "fd" else int
         return struct.pack(fmt, *(conv((el.findtext(k) or "0").strip()) for k in names))
+    if code == 20 and el.find("stream") is not None and (el.find("stream").text or "").strip():
+        payload = base64.b64decode("".join(el.find("stream").text.split()))   # real bytes, as in a .ghx
+        return i32(len(payload)) + payload
     if code in (20, 21, 37):
         child = el.find("stream") if code != 37 else el.find("bitmap")
         n = int(child.get("length", "0")) if child is not None else 0

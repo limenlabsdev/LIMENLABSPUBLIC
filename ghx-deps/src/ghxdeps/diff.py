@@ -15,6 +15,8 @@ def inventory(manifest):
         records[key] += 1
     for (name, guid), count in manifest.components.items():
         records[("component", name, guid)] = count
+    for (name, guid), count in manifest.cluster_scan.components.items():
+        records[("cluster_component", name, guid)] = count
     for path in manifest.file_references:
         records[("file", path)] = 1
     return records
@@ -23,6 +25,7 @@ def inventory(manifest):
 FIELDS = {
     "library": ("name", "id", "version", "assembly_version"),
     "component": ("name", "id"),
+    "cluster_component": ("name", "id"),
     "file": ("path",),
 }
 

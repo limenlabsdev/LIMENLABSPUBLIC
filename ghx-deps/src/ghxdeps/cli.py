@@ -43,6 +43,10 @@ exit codes:
 
 binary .gh files are read with a best-effort reader; if one cannot be read
 completely it is reported as not read (exit 2), never as a partial result.
+Clusters (in .gh and .ghx) are opened too, and the plug-ins they use are merged
+into the report; a cluster that cannot be opened makes the file not read (exit 2),
+because a gate must not pass on a definition that was only partly checked.
+--no-clusters restores the top-level-only reading.
 """
 FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
 
@@ -305,7 +309,8 @@ def _md(results, errors, allow, rd=None) -> str:
         if m.libraries:
             L += ["| Library | Version | Author | Id |", "|---|---|---|---|"]
             for lib in m.libraries:
-                L.append(f"| {display_name(lib)} | {lib.display_version or DASH} | {lib.author or DASH} | {lib.id} |")
+                tag = " (only inside clusters)" if lib.cluster_only else ""
+                L.append(f"| {display_name(lib)}{tag} | {lib.display_version or DASH} | {lib.author or DASH} | {lib.id} |")
         else:
             L.append("No plug-in libraries recorded.")
         L.append("")
@@ -319,8 +324,22 @@ def _md(results, errors, allow, rd=None) -> str:
         if m.script_components:
             L += ["Script components: " + ", ".join(f"{n} x{c}" for n, c in sorted(m.script_components.items()))
                   + ". Their code may import further libraries that are not listed above.", ""]
-        if m.clusters:
-            L += [f"Clusters: {m.clusters}. Plug-ins used only inside clusters may not be listed.", ""]
+        cs = m.cluster_scan
+        if not cs.enabled and m.clusters:
+            L += [f"Clusters: {m.clusters}. Cluster contents were not read (--no-clusters), so plug-ins used "
+                  "only inside clusters are not listed.", ""]
+        elif cs.documents:
+            L += [f"Clusters: {cs.documents} cluster archive(s) opened, nested up to {cs.max_depth} level(s); "
+                  f"{sum(cs.components.values())} object(s) inside, {len(cs.only_components)} distinct "
+                  f"component(s) not used at the top level, {cs.only_libraries} plug-in librar"
+                  f"{'y' if cs.only_libraries == 1 else 'ies'} recorded only inside clusters"
+                  + (" (listed above)" if cs.only_libraries else "") + ". A cluster records no plug-in list "
+                  "of its own in every file, so a plug-in used only inside a cluster may still be missing.", ""]
+            if cs.script_components:
+                L += ["Script components inside clusters: " + ", ".join(
+                    f"{n} x{c}" for n, c in sorted(cs.script_components.items())) + ".", ""]
+        elif m.clusters:
+            L += [f"Clusters: {m.clusters}.", ""]
         if m.file_references:
             L += ["Absolute file paths found in the definition:", ""] + [f"- `{r}`" for r in m.file_references] + [""]
     for path, msg, _detail in errors:
@@ -344,6 +363,19 @@ def _json(results, errors, allow, rd=None) -> str:
             "script_components": dict(sorted(m.script_components.items())),
             "clusters": m.clusters,
             "file_references": m.file_references,
+            "cluster_scan": {
+                "enabled": m.cluster_scan.enabled,
+                "documents": m.cluster_scan.documents,
+                "max_depth": m.cluster_scan.max_depth,
+                "object_count": sum(m.cluster_scan.components.values()),
+                "components": [{"name": n, "guid": g, "count": c} for (n, g), c in
+                               sorted(m.cluster_scan.components.items(), key=lambda kv: (-kv[1], kv[0]))],
+                "cluster_only_components": [{"name": n, "guid": g} for n, g in m.cluster_scan.only_components],
+                "script_components": dict(sorted(m.cluster_scan.script_components.items())),
+                "libraries": m.cluster_scan.libraries,
+                "cluster_only_libraries": m.cluster_scan.only_libraries,
+                "cluster_only_file_references": m.cluster_scan.file_references,
+            },
             "source_format": m.source_format,
             "warnings": list(m.warnings),
             **({"reader": dict(READER)} if m.source_format == "gh" else {}),
@@ -360,6 +392,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx or .gh file, or folder (searched recursively)")
     ap.add_argument("--format", choices=("md", "json"), default="md")
     ap.add_argument("--output", metavar="FILE")
+    ap.add_argument("--no-clusters", action="store_true",
+                    help="do not open cluster archives (reads the top level only, as ghx-deps 0.2.x did); "
+                         "by default a cluster that cannot be read makes the file 'not read' (exit 2)")
     ap.add_argument("--allow", action="append", metavar="NAME_OR_ID", help="allowed library name, assembly name or Id (repeatable)")
     ap.add_argument("--allowlist", metavar="FILE", help="text file, one allowed library name, assembly name or Id per line")
     rg = ap.add_argument_group("readiness (opt-in)")
@@ -395,7 +430,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     results, errors = [], []
     for f in ghx + gh:
         try:
-            results.append(read_manifest(f))
+            results.append(read_manifest(f, clusters=not args.no_clusters))
         except GhxError as exc:
             errors.append((str(f), str(exc), exc.detail))
     rd = _readiness(results, args, installed) if (args.yak or args.installed) else None

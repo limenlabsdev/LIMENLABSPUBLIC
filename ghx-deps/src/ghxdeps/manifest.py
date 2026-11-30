@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 from .container import describe_zip, ghz_message, is_zip
-from .ghio_binary import GhBinaryError, detect_format, read_gh_tree
+from .ghio_binary import GhBinaryError, Limits, detect_format, open_xml_clusters, read_gh_tree
 
 SCRIPT_COMPONENT_NAMES = frozenset({
     "C# Script", "VB Script", "Python 3 Script", "IronPython 2 Script",
@@ -53,10 +53,14 @@ class Library:
     assembly_full_name: str
     author: str
     id: str
+    cluster_only: bool = False   # recorded only inside a cluster, not in the top-level GHALibraries
 
-    def to_dict(self) -> dict[str, str]:
-        return {"name": self.name, "version": self.version, "assembly_version": self.assembly_version,
-                "assembly_full_name": self.assembly_full_name, "author": self.author, "id": self.id}
+    def to_dict(self) -> dict:
+        d = {"name": self.name, "version": self.version, "assembly_version": self.assembly_version,
+             "assembly_full_name": self.assembly_full_name, "author": self.author, "id": self.id}
+        if self.cluster_only:   # additive key, present only when true
+            d["cluster_only"] = True
+        return d
 
     @property
     def display_version(self) -> str:
@@ -99,6 +103,25 @@ def display_name(lib: Library) -> str:
 
 
 @dataclass
+class ClusterScan:
+    """What was found inside cluster archives (``ClusterDocument``), all nesting levels together.
+
+    ``enabled`` is False when clusters were not opened (``clusters=False``); then everything
+    else is empty and the report says so. Top-level fields of the manifest are never changed
+    by the scan except that cluster-only libraries and file paths are merged into the lists.
+    """
+    enabled: bool = False
+    documents: int = 0                 # cluster archives opened
+    max_depth: int = 0                 # deepest nesting level (0 = no clusters; 1 = a cluster in the definition)
+    components: Counter = field(default_factory=Counter)          # (name, type guid) -> count inside clusters
+    only_components: list = field(default_factory=list)           # (name, guid) seen only inside clusters
+    script_components: Counter = field(default_factory=Counter)
+    libraries: int = 0                 # libraries recorded inside clusters (before merging)
+    only_libraries: int = 0            # of those, not in the top-level list (merged, flagged cluster_only)
+    file_references: list[str] = field(default_factory=list)      # absolute paths found only inside clusters
+
+
+@dataclass
 class Manifest:
     path: str
     grasshopper_version: str | None = None
@@ -110,6 +133,7 @@ class Manifest:
     file_references: list[str] = field(default_factory=list)
     source_format: str = "ghx"   # "ghx" (XML) or "gh" (binary, best-effort reader)
     warnings: list[str] = field(default_factory=list)
+    cluster_scan: ClusterScan = field(default_factory=lambda: ClusterScan())
 
     @property
     def object_count(self) -> int:
@@ -147,6 +171,8 @@ def _child(chunk, name: str):
 
 GH_HINT = "in Grasshopper use File > Save As and choose .ghx, then run again."
 HEAD_BYTES = 4096
+CLUSTER_HINT = ("The file is reported as not read because a cluster is part of the definition; "
+                "--no-clusters reads only the top level (cluster contents are then not checked).")
 
 
 def read_definition(path: str | Path, *, allow_gh: bool = False) -> tuple[ET.Element, ET.Element]:
@@ -159,8 +185,13 @@ def read_definition(path: str | Path, *, allow_gh: bool = False) -> tuple[ET.Ele
     return root, definition
 
 
-def load_definition(path: str | Path, *, allow_gh: bool = True):
+def load_definition(path: str | Path, *, allow_gh: bool = True, clusters: bool = False,
+                    limits: Limits | None = None):
     """(root, Definition chunk, source format "ghx" | "gh", warnings). Raises GhxError.
+
+    With ``clusters`` the ``ClusterDocument`` archives are opened and attached to their items
+    as ``<cluster>`` elements (see ``ghio_binary.open_clusters``); one that cannot be read
+    raises GhxError, so a definition is never reported as read when part of it was not.
 
     The format is detected from the file's first bytes; the suffix is only used in
     messages. A .ghz or zip is recognised and rejected as before.
@@ -184,7 +215,7 @@ def load_definition(path: str | Path, *, allow_gh: bool = True):
     if fmt == "binary" or (fmt == "" and p.suffix.lower() == ".gh"):
         if not allow_gh:
             raise GhxError(f"'{p}' is a binary .gh file, not XML. This command reads .ghx (XML) only: {GH_HINT}")
-        return _load_binary(p)
+        return _load_binary(p, clusters, limits)
     warnings = []
     if p.suffix.lower() == ".gh":
         warnings.append(f"'{p}' is named .gh but contains XML; it was read as .ghx.")
@@ -201,15 +232,21 @@ def load_definition(path: str | Path, *, allow_gh: bool = True):
     definition = _child(root, "Definition")
     if definition is None:
         raise GhxError(f"'{p}' has no Definition chunk; it is not a Grasshopper definition.")
+    if clusters:
+        try:
+            open_xml_clusters(root, limits=limits or Limits(), warnings=warnings)
+        except GhBinaryError as exc:
+            raise GhxError(f"'{p}' has a cluster that could not be read ({exc}). {CLUSTER_HINT}") from None
     return root, definition, "ghx", warnings
 
 
-def _load_binary(p: Path):
+def _load_binary(p: Path, clusters: bool = False, limits: Limits | None = None):
     try:
-        root, warnings = read_gh_tree(p)
+        root, warnings = read_gh_tree(p, limits=limits or Limits(), clusters=clusters)
     except GhBinaryError as exc:
         raise GhxError(f"'{p}' could not be read as a binary .gh file ({exc}). "
-                       f"The .gh reader is best-effort; {GH_HINT}") from None
+                       f"The .gh reader is best-effort; {GH_HINT}"
+                       + (f" {CLUSTER_HINT}" if "cluster" in str(exc) else "")) from None
     except IsADirectoryError:
         raise GhxError(f"'{p}' is a folder.") from None
     except OSError as exc:
@@ -240,38 +277,94 @@ def _reject_container(p: Path) -> None:
     raise GhxError(ghz_message(p, info), detail={"container": info})
 
 
-def read_manifest(path: str | Path) -> Manifest:
-    root, definition, source_format, warnings = load_definition(path, allow_gh=True)
+def _libraries(chunk) -> list[Library]:
+    """The Library entries of a GHALibraries chunk's parent (a Definition or a cluster's Document)."""
+    libs = _child(chunk, "GHALibraries")
+    return [Library(
+        name=_text(lib, "Name"), version=_text(lib, "Version"),
+        assembly_version=_text(lib, "AssemblyVersion"),
+        assembly_full_name=_text(lib, "AssemblyFullName"),
+        author=_text(lib, "Author"), id=_text(lib, "Id")) for lib in _subchunks(libs, "Library")]
+
+
+def _objects(chunk) -> list[tuple[str, str]]:
+    """(Name, GUID) of every Object directly under a chunk's DefinitionObjects."""
+    objects = _child(chunk, "DefinitionObjects")
+    return [(_text(obj, "Name"), _text(obj, "GUID")) for obj in _subchunks(objects, "Object")]
+
+
+def _file_refs(el) -> set[str]:
+    """Absolute file paths in string items under ``el``, not looking inside attached clusters."""
+    refs, stack = set(), [el]
+    while stack:
+        node = stack.pop()
+        for child in node:
+            if child.tag == "cluster":
+                continue
+            if child.tag == "item" and child.get("type_name") == "gh_string":
+                value = (child.text or "").strip()
+                if (value and "\n" not in value and _ABS_PATH.match(value)
+                        and value.lower().endswith(FILE_EXTENSIONS)):
+                    refs.add(value)
+            stack.append(child)
+    return refs
+
+
+def _scan_clusters(definition: ET.Element, m: Manifest, top_refs: set[str]) -> None:
+    """Fill ``m.cluster_scan`` from the ``<cluster>`` elements attached under ``definition``."""
+    scan = m.cluster_scan
+    scan.enabled = True
+    top_components = set(m.components)
+    top_ids = {identity(lib) for lib in m.libraries}
+    inner_libs: dict[tuple, Library] = {}
+    inner_refs: set[str] = set()
+    for cl in definition.iter("cluster"):
+        doc = cl[0]
+        scan.documents += 1
+        scan.max_depth = max(scan.max_depth, int(cl.get("depth", "1")))
+        for name, guid in _objects(doc):
+            scan.components[(name, guid)] += 1
+            if name in SCRIPT_COMPONENT_NAMES:
+                scan.script_components[name] += 1
+        for lib in _libraries(doc):
+            scan.libraries += 1
+            inner_libs.setdefault(identity(lib), lib)
+        inner_refs |= _file_refs(doc)
+    scan.only_components = sorted(set(scan.components) - top_components)
+    for key, lib in sorted(inner_libs.items(), key=lambda kv: (kv[1].name.lower(), kv[1].id)):
+        if key not in top_ids:
+            scan.only_libraries += 1
+            m.libraries.append(Library(lib.name, lib.version, lib.assembly_version, lib.assembly_full_name,
+                                       lib.author, lib.id, cluster_only=True))
+    m.libraries.sort(key=lambda x: (x.name.lower(), x.id))
+    scan.file_references = sorted(inner_refs - top_refs)
+    m.file_references = sorted(top_refs | inner_refs)
+
+
+def read_manifest(path: str | Path, *, clusters: bool = True, limits: Limits | None = None) -> Manifest:
+    """Dependencies of a .ghx or .gh. With ``clusters`` (default) cluster archives are opened too:
+    libraries and file paths found only inside clusters are merged into ``libraries`` (flagged
+    ``cluster_only``) and ``file_references``; ``cluster_scan`` summarises the rest. A cluster
+    that cannot be read raises GhxError. ``clusters=False`` reads the top level only."""
+    root, definition, source_format, warnings = load_definition(path, allow_gh=True, clusters=clusters, limits=limits)
     m = Manifest(path=str(path), source_format=source_format, warnings=warnings)
     m.archive_version = _version(_items(root).get("ArchiveVersion"))
     m.grasshopper_version = _version(_items(definition).get("plugin_version"))
 
-    libs = _child(definition, "GHALibraries")
-    for lib in _subchunks(libs, "Library"):
-        m.libraries.append(Library(
-            name=_text(lib, "Name"), version=_text(lib, "Version"),
-            assembly_version=_text(lib, "AssemblyVersion"),
-            assembly_full_name=_text(lib, "AssemblyFullName"),
-            author=_text(lib, "Author"), id=_text(lib, "Id")))
+    m.libraries = _libraries(definition)
     m.libraries.sort(key=lambda x: (x.name.lower(), x.id))
 
-    objects = _child(definition, "DefinitionObjects")
-    for obj in _subchunks(objects, "Object"):
-        name, guid = _text(obj, "Name"), _text(obj, "GUID")
+    for name, guid in _objects(definition):
         m.components[(name, guid)] += 1
         if name in SCRIPT_COMPONENT_NAMES:
             m.script_components[name] += 1
         if name == "Cluster":
             m.clusters += 1
 
-    refs = set()
-    for item in definition.iter("item"):
-        if item.get("type_name") != "gh_string":
-            continue
-        value = (item.text or "").strip()
-        if value and "\n" not in value and _ABS_PATH.match(value) and value.lower().endswith(FILE_EXTENSIONS):
-            refs.add(value)
-    m.file_references = sorted(refs)
+    top_refs = _file_refs(definition)
+    m.file_references = sorted(top_refs)
+    if clusters:
+        _scan_clusters(definition, m, top_refs)
     return m
 
 
