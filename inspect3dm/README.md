@@ -49,7 +49,7 @@ It prints this report and exits with code 1, because the sample contains one inv
 ```text
 Result: fail. 1 file inspected (0 pass, 1 fail); 1 error, 1 warning.
 
-3dm-inspect 0.2.1, rhino3dm 8.35.0. Profile: default. Fail on: error.
+3dm-inspect 0.3.0, rhino3dm 8.35.0. Profile: default. Fail on: error.
 
 ## samples/sample.3dm
 
@@ -317,6 +317,25 @@ Sources (accessed 2026-11-13 and 2026-11-15):
 - Autodesk developer blog, "DirectShape Performance and Minimum Size" (blog, not primary): https://blog.autodesk.io/directshape-performance-and-minimum-size/
 - Rhino.Inside.Revit guide, Rhino to Revit: https://www.rhino3d.com/inside/revit/1.0/guides/rhino-to-revit
 - McNeel Discourse, "Edge tolerance problem Rhino.Inside Revit": https://discourse.mcneel.com/t/edge-tolerance-problem-rhino-inside-revit/118712
+
+## 3dm-handover (new in 0.3.0)
+
+`3dm-handover` inventories a `.3dm` file before you send it to Revit (or to someone who will). It reports document units and tolerances, the model bounding box against Autodesk's published 10-mile and 20-mile limits, and counts of model objects by type, including how many Breps and Extrusions openNURBS considers closed (`IsSolid`) and how many meshes are closed by the same edge-count definition as `3dm-inspect` 0.2.1. Geometry stored inside block definitions is counted separately and is not included in the extents.
+
+It is an inventory, not a pass/fail import test. It does not run Rhino or Revit. Closed/open labels can differ from Rhino's Check command and from what Revit accepts on import. A clean report does not mean Revit will import the file. For short-curve, validity and the other `revit` profile rules, run `3dm-inspect --profile revit`.
+
+```text
+python -m pip install ./inspect3dm
+3dm-handover model.3dm
+3dm-handover model.3dm --json
+3dm-handover model.3dm --fail-on warning
+```
+
+`--fail-on` defaults to `error` (currently only unset units). Distance and coarse-tolerance flags are `warning`. Open solids, open meshes, and "no closed solids" are `info` and never fail the default run. Missing or unreadable input exits 2. `--version` prints `3dm-handover 0.3.0 (rhino3dm …)`.
+
+Tolerance guidance comes from the [Rhino.Inside.Revit geometry guide](https://www.rhino3d.com/inside/revit/1.0/guides/rir-grasshopper) (0.1 mm, 0.0001 m, 0.006 in, 0.0005 ft; other units use 0.1 mm converted). Distance limits come from Autodesk Revit 2026 Help, [About the Maximum Distance Limit](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-Troubleshooting/files/GUID-3F79BF5A-F051-49F3-951E-D3E86F51BECC.htm). Both are also listed under [Checking files for Revit](#checking-files-for-revit).
+
+This command has been tested on synthetic `.3dm` files on Linux, against rhino3dm 8.35.0 and the 9.2.0b2 pre-release. It has not been run in Rhino or Revit, and no file saved by Rhino itself has been checked.
 
 ## Write an office profile
 

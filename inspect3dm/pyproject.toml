@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inspect3dm"
-version = "0.2.1"
+version = "0.3.0"
 description = "Headless, rule-based inspector for Rhino .3dm files"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,6 +29,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 3dm-inspect = "inspect3dm.cli:main"
+3dm-handover = "inspect3dm.handover:entry"
 
 [tool.setuptools.packages.find]
 where = ["src"]

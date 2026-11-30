@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Added
+- `3dm-handover`, a second command in this package. It inventories one `.3dm` for a Rhino-to-Revit handover: units, absolute and angle tolerances, model-object extents against Autodesk's 10-mile / 20-mile limits, object counts by type (closed vs open for Breps, Extrusions and meshes), block-definition object counts, and flags. Closed/open uses openNURBS `IsSolid` for Breps and Extrusions, and the same mesh edge-count definition as 0.2.1 (not `Mesh.IsClosed`). Flags: `units_unset` (error), `far_from_origin` and `large_extent` (warning, Autodesk Revit 2026 Help), `tolerance_coarser_than_guide` (warning, Rhino.Inside.Revit geometry guide), plus `info` flags for unmeasured extents, open solids, open meshes, and no closed solids. `--json`, `--fail-on error|warning|never` (default `error`), `--version`. It does not run Rhino or Revit; a clean report is not an import guarantee. Short-curve and validity checks stay in `3dm-inspect --profile revit`. Tested on synthetic files on Linux only.
+
+
 ## 0.2.1 (2026-11-28)
 
 Changed

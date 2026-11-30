@@ -6,7 +6,7 @@ Open-source research and tools for computational design and architectural softwa
 
 | Tool | What it does | Version |
 |---|---|---|
-| [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits) | v0.2.1 |
+| [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits); `3dm-handover` inventories a file for a Rhino-to-Revit handoff | v0.3.0 (unreleased) |
 | [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.1 |
 | [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` needs; allowlist CI gate; optional Rhino 9 readiness lookup | v0.2.0 |
 
@@ -33,6 +33,7 @@ cd LIMENLABSPUBLIC
 python -m pip install ./inspect3dm
 3dm-inspect inspect3dm/samples/sample.3dm
 3dm-inspect your-model.3dm --profile revit
+3dm-handover your-model.3dm
 ```
 
 See the [inspect3dm README](inspect3dm/README.md) for options, exit codes, profiles, and known limits.
@@ -67,7 +68,7 @@ ghx-deps definitions/ --yak --fail-on no-rh9-build   # uses the network
 
 ## Additional handoff tools
 
-The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each command accepts one file and prints JSON. `ghx-deps-diff` compares two `.ghx` files, and `ghx-groups` prints a text outline unless you add `--json`. The `3dm-*` commands are new in 3dm-diff 0.1.1 and the `ghx-*` ones in ghx-deps 0.2.0. They have no `--version` option: use `3dm-diff --version` or `ghx-deps --version` when you report a problem.
+The [inspect3dm package](inspect3dm/) also installs `3dm-handover` (new in the unreleased 0.3.0) to inventory a `.3dm` before a Revit handoff: units, extents, closed vs open solids and meshes, and published distance/tolerance flags. It reads the file only and does not run Rhino or Revit. The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations and `ghx-wires` for wire endpoints. Each of those commands accepts one file and prints JSON. `ghx-deps-diff` compares two `.ghx` files, and `ghx-groups` prints a text outline unless you add `--json`. `3dm-handover` understands `--version`; the `3dm-diff` extras and the other `ghx-*` commands do not — use `3dm-diff --version` or `ghx-deps --version` when you report a problem with those. The `3dm-diff` extras are from 3dm-diff 0.1.1 and the `ghx-*` ones from ghx-deps 0.2.0.
 
 ## License
 
