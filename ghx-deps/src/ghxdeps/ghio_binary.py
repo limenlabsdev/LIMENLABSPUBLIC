@@ -412,11 +412,11 @@ def open_clusters(root: ET.Element, pending, *, limits: Limits = Limits(), budge
     return opened
 
 
-def _decode_stream(item: ET.Element) -> bytes | None:
-    """Bytes of a ``.ghx`` byte-array item (base64 text in a ``<stream>`` child), or None if it has none."""
+def _decode_stream(item: ET.Element) -> bytes:
+    """Bytes of a ``.ghx`` byte-array item (base64 text in a ``<stream>`` child)."""
     stream = item.find("stream")
     if stream is None:
-        return None
+        raise GhBinaryError("its ClusterDocument item has no <stream> data")
     text = "".join((stream.text or "").split())
     try:
         return base64.b64decode(text, validate=True)
@@ -425,13 +425,22 @@ def _decode_stream(item: ET.Element) -> bytes | None:
 
 
 def open_xml_clusters(root: ET.Element, *, limits: Limits = Limits(), warnings: list[str] | None = None) -> int:
-    """Open the ``ClusterDocument`` streams of a ``.ghx`` tree (base64 of the same raw-deflate archive)."""
+    """Open the ``ClusterDocument`` streams of a ``.ghx`` tree (base64 of the same raw-deflate archive).
+
+    Every item named ``ClusterDocument`` is a cluster: one without a ``type_code`` is read as the
+    byte array (code 20) it must be, and one with another type code or without a ``<stream>`` raises
+    :class:`GhBinaryError` naming its position, so a cluster is never skipped silently.
+    """
     pending = []
-    for item in root.iter("item"):
-        if item.get("name") == CLUSTER_ITEM and item.get("type_code") == "20":
-            payload = _decode_stream(item)
-            if payload is not None:
-                pending.append((item, payload))
+    for position, item in enumerate((i for i in root.iter("item") if i.get("name") == CLUSTER_ITEM), 1):
+        where = f"cluster {position} (nesting level 1)"
+        if item.get("type_code", "20") != "20":
+            raise GhBinaryError(f"{where} could not be read: its ClusterDocument item has a type code "
+                                f"that is not the byte-array type code 20")
+        try:
+            pending.append((item, _decode_stream(item)))
+        except GhBinaryError as exc:
+            raise GhBinaryError(f"{where} could not be read: {exc}") from None
     return open_clusters(root, pending, limits=limits, warnings=warnings)
 
 

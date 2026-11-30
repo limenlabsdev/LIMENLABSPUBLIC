@@ -228,6 +228,53 @@ def test_empty_cluster_stream_in_ghx_is_an_error(tmp_path):
         read_manifest(B.write(root, tmp_path / "a.ghx", "ghx"))
 
 
+
+# ---- a .ghx ClusterDocument item that is malformed is never skipped silently ----
+
+def _ghx_cluster_item(root):
+    return root.find(".//item[@name='ClusterDocument']")
+
+
+def test_ghx_cluster_item_without_stream_is_an_error(tmp_path):
+    root = _plug_in_cluster_def()
+    item = _ghx_cluster_item(root)
+    item.remove(item.find("stream"))
+    path = B.write(root, tmp_path / "a.ghx", "ghx")
+    with pytest.raises(GhxError) as exc:
+        read_manifest(path)
+    assert "cluster 1 (nesting level 1) could not be read" in str(exc.value)
+    assert "no <stream> data" in str(exc.value)
+    assert read_manifest(path, clusters=False).cluster_scan.enabled is False   # top level still readable on request
+
+
+def test_ghx_cluster_item_without_type_code_is_read(tmp_path):
+    root = _plug_in_cluster_def()
+    del _ghx_cluster_item(root).attrib["type_code"]
+    m = read_manifest(B.write(root, tmp_path / "a.ghx", "ghx"))
+    assert [(lib.name, lib.cluster_only) for lib in m.libraries] == [("PlugA", True)]
+    assert m.cluster_scan.documents == 1
+
+
+@pytest.mark.parametrize("code", ["10", "", "twenty"])
+def test_ghx_cluster_item_with_another_type_code_is_an_error(tmp_path, code):
+    root = _plug_in_cluster_def()
+    _ghx_cluster_item(root).set("type_code", code)
+    with pytest.raises(GhxError) as exc:
+        read_manifest(B.write(root, tmp_path / "a.ghx", "ghx"))
+    assert "cluster 1 (nesting level 1) could not be read" in str(exc.value)
+    assert "not the byte-array type code 20" in str(exc.value)
+    assert MARKER not in str(exc.value) and "twenty" not in str(exc.value)   # no file content in messages
+
+
+def test_ghx_second_malformed_cluster_item_is_named_by_position(tmp_path):
+    inner = B.document([B.obj("Thing", B.GUID_PLUGIN)])
+    root = B.definition([B.cluster_object(inner, index=0), B.cluster_object(inner, index=1)])
+    second = root.findall(".//item[@name='ClusterDocument']")[1]
+    second.remove(second.find("stream"))
+    with pytest.raises(GhxError, match=r"cluster 2 \(nesting level 1\) could not be read"):
+        read_manifest(B.write(root, tmp_path / "a.ghx", "ghx"))
+
+
 # ---- CLI ----
 
 def _json(run, *args):
@@ -275,6 +322,36 @@ def test_cli_unreadable_cluster_is_exit_2_not_a_pass(run, tmp_path, form):
     code, doc, _ = _json(run, path)
     assert code == 2 and doc["files"] == [] and "could not be read" in doc["errors"][0]["message"]
     assert run(path, "--no-clusters")[0] == 0
+
+
+
+@pytest.mark.parametrize("damage", ["no_stream", "other_type_code"])
+def test_cli_malformed_ghx_cluster_item_is_exit_2_not_a_pass(run, tmp_path, damage):
+    root = _plug_in_cluster_def()
+    item = root.find(".//item[@name='ClusterDocument']")
+    if damage == "no_stream":
+        item.remove(item.find("stream"))
+    else:
+        item.set("type_code", "10")
+    path = B.write(root, tmp_path / "bad.ghx", "ghx")
+    allow = tmp_path / "allow.txt"
+    allow.write_text("Nothing\n")
+    code, out, _ = run(path, "--allowlist", allow)
+    assert code == 2 and "Not read" in out and "cluster 1 (nesting level 1) could not be read" in out
+    code, doc, _ = _json(run, path)
+    assert code == 2 and doc["files"] == [] and "could not be read" in doc["errors"][0]["message"]
+    assert run(path, "--no-clusters")[0] == 0
+
+
+def test_cli_ghx_cluster_item_without_type_code_hits_the_allowlist_gate(run, tmp_path):
+    root = _plug_in_cluster_def()
+    del root.find(".//item[@name='ClusterDocument']").attrib["type_code"]
+    path = B.write(root, tmp_path / "a.ghx", "ghx")
+    allow = tmp_path / "allow.txt"
+    allow.write_text("Nothing\n")
+    assert run(path, "--allowlist", allow)[0] == 1
+    allow.write_text("PlugA\n")
+    assert run(path, "--allowlist", allow)[0] == 0
 
 
 def test_cli_one_bad_cluster_file_does_not_hide_the_good_one(run, tmp_path):
