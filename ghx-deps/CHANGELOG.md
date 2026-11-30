@@ -9,6 +9,7 @@
 - `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only.
 - Clusters (`.gh` and `.ghx`): `ghx-deps` and `ghx-deps-diff` now open each cluster's stored definition, including clusters inside clusters, with the same reader and limits (depth 16, 10,000 clusters, shared size and item totals). Plug-in libraries recorded only inside a cluster are merged into the library list (JSON `"cluster_only": true`, only when true), so the allowlist, `--installed`, `--yak`, `--fail-on` and `ghx-deps-diff` see them; absolute file paths inside clusters are merged into `file_references`. New JSON key `cluster_scan` per file; `ghx-deps-diff` reports `cluster_component` changes. Existing keys keep their meaning.
 - **Behaviour change:** a cluster that cannot be opened makes the file "not read" (exit 2) instead of being ignored. `--no-clusters` restores top-level-only reading.
+- Docs: known issues for clusters (renamed clusters with `--no-clusters`, plug-in versions inside clusters, same plug-in under another name), comparing files whose clusters can't be opened, and what to include when reporting a `.gh` that isn't read.
 - The default limit on items and chunks in a `.gh` is 1,000,000 in total (was 5,000,000), shared by all clusters; the largest public sample we have has about 30,000.
 
 ## 0.2.1 (2026-11-29)
