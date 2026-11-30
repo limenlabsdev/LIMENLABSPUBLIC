@@ -1,4 +1,4 @@
-"""Compare dependency inventories recorded in two Grasshopper definitions."""
+"""Compare dependency inventories recorded in two Grasshopper definitions (.ghx or binary .gh)."""
 
 import argparse
 from collections import Counter
@@ -46,10 +46,14 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true", help="return 1 for dependency changes")
     args = parser.parse_args(argv)
     try:
-        changes = compare(read_manifest(args.before), read_manifest(args.after))
+        before, after = read_manifest(args.before), read_manifest(args.after)
     except (GhxError, OSError) as exc:
         print(f"ghx-deps-diff: {exc}", file=sys.stderr)
         return 2
+    for m in (before, after):
+        for warning in m.warnings:
+            print(f"ghx-deps-diff: warning: {warning}", file=sys.stderr)
+    changes = compare(before, after)
     if args.json:
         print(json.dumps(changes, indent=2))
     elif changes:

@@ -91,7 +91,7 @@ def test_cli_json(fx, run):
 def test_cli_folder_with_unreadable_exits_2(fx, run):
     code, out, _ = run(fx["core_only.ghx"].parent)
     assert code == 2
-    assert "binary .gh is not supported" in out and "is not valid XML" in out
+    assert "could not be read as a binary .gh file" in out and "is not valid XML" in out
 
 
 def test_cli_no_files(tmp_path, run):

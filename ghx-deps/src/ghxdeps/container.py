@@ -1,9 +1,9 @@
 """Recognise Grasshopper files that ghx-deps cannot read, and say why.
 
-ghx-deps reads the XML form of a Grasshopper 1 definition (``.ghx``). Two other
-containers turn up next to ``.ghx`` files:
+ghx-deps reads Grasshopper 1 definitions: the XML form (``.ghx``) and, with a
+best-effort reader (``ghio_binary``), the binary form (``.gh``). Another
+container turns up next to them:
 
-* binary ``.gh`` (GH1, GH_IO binary archive): not read.
 * ``.ghz`` (Grasshopper 2): a zip archive. Its plug-in requirements are stored
   in an entry named ``Requirements.root``, which uses an undocumented binary
   format. ghx-deps lists the zip entries (from the zip's central directory;

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import TOOL_NAME, __version__
+from .ghio_binary import READER
 from .manifest import (NULL_ID, GhxError, Library, Manifest, assembly_name, discover, display_name, identity,
                        match_keys, read_manifest)
 from .readiness import NOTE, is_bundled, resolve, result_record
@@ -36,8 +37,12 @@ published builds, not tested compatibility.
 exit codes:
   0  all files read; no --fail-on condition hit (an allowlist implies --fail-on not-allowed)
   1  all files read; a --fail-on condition hit (e.g. a library not on the allowlist)
-  2  a file could not be read (binary .gh, Grasshopper 2 .ghz), bad arguments, or a
-     Yak lookup failed for a library that a --fail-on condition depends on
+  2  a file could not be read (e.g. a damaged .gh, a Grasshopper 2 .ghz), bad
+     arguments, or a Yak lookup failed for a library that a --fail-on condition
+     depends on
+
+binary .gh files are read with a best-effort reader; if one cannot be read
+completely it is reported as not read (exit 2), never as a partial result.
 """
 FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
 
@@ -293,7 +298,8 @@ def _md(results, errors, allow, rd=None) -> str:
     if rd is not None:
         L += _readiness_md(rd)
     for m in results:
-        L += [f"## {m.path}", "",
+        binary = " (binary .gh, best-effort reader)" if m.source_format == "gh" else ""
+        L += [f"## {m.path}{binary}", "",
               f"Saved with Grasshopper {m.grasshopper_version or 'unknown'}. "
               f"{m.object_count} top-level object(s), {len(m.components)} distinct.", ""]
         if m.libraries:
@@ -303,6 +309,8 @@ def _md(results, errors, allow, rd=None) -> str:
         else:
             L.append("No plug-in libraries recorded.")
         L.append("")
+        if m.warnings:
+            L += [f"Warning: {w}" for w in m.warnings] + [""]
         if rd is not None:
             L += _readiness_line(m, rd)
         bad = _not_allowed(m, allow)
@@ -336,6 +344,9 @@ def _json(results, errors, allow, rd=None) -> str:
             "script_components": dict(sorted(m.script_components.items())),
             "clusters": m.clusters,
             "file_references": m.file_references,
+            "source_format": m.source_format,
+            "warnings": list(m.warnings),
+            **({"reader": dict(READER)} if m.source_format == "gh" else {}),
         } for m in results],
         "errors": [{"path": p, "message": msg, **(detail or {})} for p, msg, detail in errors],
     })
@@ -344,8 +355,9 @@ def _json(results, errors, allow, rd=None) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog=TOOL_NAME, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
-                                 description="List the plug-ins, components and file paths a Grasshopper .ghx needs, without Rhino.")
-    ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx file or folder (searched recursively)")
+                                 description="List the plug-ins, components and file paths a Grasshopper .ghx or .gh "
+                                             "needs, without Rhino.")
+    ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx or .gh file, or folder (searched recursively)")
     ap.add_argument("--format", choices=("md", "json"), default="md")
     ap.add_argument("--output", metavar="FILE")
     ap.add_argument("--allow", action="append", metavar="NAME_OR_ID", help="allowed library name, assembly name or Id (repeatable)")
@@ -381,13 +393,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write("No .ghx files found. Check the path.\n")
         return 2
     results, errors = [], []
-    for f in ghx:
+    for f in ghx + gh:
         try:
             results.append(read_manifest(f))
         except GhxError as exc:
             errors.append((str(f), str(exc), exc.detail))
-    for f in gh:
-        errors.append((str(f), "binary .gh is not supported; save it as .ghx in Grasshopper.", None))
     rd = _readiness(results, args, installed) if (args.yak or args.installed) else None
     text = _json(results, errors, allow, rd) if args.format == "json" else _md(results, errors, allow, rd)
     if args.output:

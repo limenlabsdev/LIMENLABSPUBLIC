@@ -1,8 +1,10 @@
-"""Read the plug-in libraries, components and file references stored in a .ghx file.
+"""Read the plug-in libraries, components and file references stored in a .ghx or .gh file.
 
-A .ghx is the XML form of Grasshopper's GH_IO archive: nested ``<chunk>``
-elements holding typed ``<item>`` values. This module reads it with the
-standard-library XML parser and never imports GH_IO.
+A .ghx is the XML form of a Grasshopper archive: nested ``<chunk>`` elements
+holding typed ``<item>`` values. This module reads it with the standard-library
+XML parser. A binary .gh holds the same tree; ``ghio_binary`` (best-effort,
+standard library only) turns it into the same elements, so the dependency
+logic below is shared by both formats. GH_IO is never used.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import zipfile
 from pathlib import Path
 
 from .container import describe_zip, ghz_message, is_zip
+from .ghio_binary import GhBinaryError, detect_format, read_gh_tree
 
 SCRIPT_COMPONENT_NAMES = frozenset({
     "C# Script", "VB Script", "Python 3 Script", "IronPython 2 Script",
@@ -105,6 +108,8 @@ class Manifest:
     script_components: Counter = field(default_factory=Counter)
     clusters: int = 0
     file_references: list[str] = field(default_factory=list)
+    source_format: str = "ghx"   # "ghx" (XML) or "gh" (binary, best-effort reader)
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def object_count(self) -> int:
@@ -140,14 +145,49 @@ def _child(chunk, name: str):
     return found[0] if found else None
 
 
-def read_definition(path: str | Path) -> tuple[ET.Element, ET.Element]:
+GH_HINT = "in Grasshopper use File > Save As and choose .ghx, then run again."
+HEAD_BYTES = 4096
+
+
+def read_definition(path: str | Path, *, allow_gh: bool = False) -> tuple[ET.Element, ET.Element]:
+    """(root, Definition chunk) of a .ghx; of a binary .gh too when ``allow_gh`` is true.
+
+    Tools that have not been checked against binary input keep the default and
+    reject .gh files with the long-standing message.
+    """
+    root, definition, _fmt, _warnings = load_definition(path, allow_gh=allow_gh)
+    return root, definition
+
+
+def load_definition(path: str | Path, *, allow_gh: bool = True):
+    """(root, Definition chunk, source format "ghx" | "gh", warnings). Raises GhxError.
+
+    The format is detected from the file's first bytes; the suffix is only used in
+    messages. A .ghz or zip is recognised and rejected as before.
+    """
     p = Path(path)
-    if p.suffix.lower() == ".gh":
+    if not allow_gh and p.suffix.lower() == ".gh":
         raise GhxError(
-            f"'{p}' is a binary .gh file. ghx-deps reads .ghx (XML) only: in Grasshopper use "
-            "File > Save As and choose .ghx, then run again.")
+            f"'{p}' is a binary .gh file. This command reads .ghx (XML) only: {GH_HINT}")
     if p.suffix.lower() == ".ghz" or is_zip(p):
         _reject_container(p)
+    try:
+        with open(p, "rb") as fh:
+            head = fh.read(HEAD_BYTES)
+    except FileNotFoundError:
+        raise GhxError(f"'{p}' does not exist. Check the path.") from None
+    except IsADirectoryError:
+        raise GhxError(f"'{p}' is a folder.") from None
+    except OSError:
+        head = b""   # let the XML parser report it, as before
+    fmt = detect_format(head, p.suffix)
+    if fmt == "binary" or (fmt == "" and p.suffix.lower() == ".gh"):
+        if not allow_gh:
+            raise GhxError(f"'{p}' is a binary .gh file, not XML. This command reads .ghx (XML) only: {GH_HINT}")
+        return _load_binary(p)
+    warnings = []
+    if p.suffix.lower() == ".gh":
+        warnings.append(f"'{p}' is named .gh but contains XML; it was read as .ghx.")
     try:
         root = ET.parse(p).getroot()
     except FileNotFoundError:
@@ -161,8 +201,28 @@ def read_definition(path: str | Path) -> tuple[ET.Element, ET.Element]:
     definition = _child(root, "Definition")
     if definition is None:
         raise GhxError(f"'{p}' has no Definition chunk; it is not a Grasshopper definition.")
+    return root, definition, "ghx", warnings
 
-    return root, definition
+
+def _load_binary(p: Path):
+    try:
+        root, warnings = read_gh_tree(p)
+    except GhBinaryError as exc:
+        raise GhxError(f"'{p}' could not be read as a binary .gh file ({exc}). "
+                       f"The .gh reader is best-effort; {GH_HINT}") from None
+    except IsADirectoryError:
+        raise GhxError(f"'{p}' is a folder.") from None
+    except OSError as exc:
+        raise GhxError(f"'{p}' could not be read ({exc.strerror or exc}).") from None
+    if root.get("name") != "Root":
+        raise GhxError(f"'{p}' is a binary archive but not a Grasshopper definition (the root chunk is not "
+                       "named Root).")
+    definition = _child(root, "Definition")
+    if definition is None:
+        raise GhxError(f"'{p}' has no Definition chunk; it is not a Grasshopper definition.")
+    if p.suffix.lower() != ".gh":
+        warnings.insert(0, f"'{p}' contains a binary .gh archive, not XML; it was read as .gh.")
+    return root, definition, "gh", warnings
 
 
 def _reject_container(p: Path) -> None:
@@ -181,8 +241,8 @@ def _reject_container(p: Path) -> None:
 
 
 def read_manifest(path: str | Path) -> Manifest:
-    root, definition = read_definition(path)
-    m = Manifest(path=str(path))
+    root, definition, source_format, warnings = load_definition(path, allow_gh=True)
+    m = Manifest(path=str(path), source_format=source_format, warnings=warnings)
     m.archive_version = _version(_items(root).get("ArchiveVersion"))
     m.grasshopper_version = _version(_items(definition).get("plugin_version"))
 
@@ -217,6 +277,9 @@ def read_manifest(path: str | Path) -> Manifest:
 
 def discover(paths) -> tuple[list[Path], list[Path]]:
     """(ghx files, gh files) under the given files/folders, sorted.
+
+    ``ghx-deps`` reads both lists; the split is kept for callers that treat
+    binary files differently.
 
     Folder scans also collect ``.ghz`` into the first list, so each one is reported
     as not read (with the reason) instead of being skipped silently.
