@@ -56,7 +56,7 @@ python -m pip install ./3dm-diff
 
 ## ghx-deps
 
-[`ghx-deps`](ghx-deps/) lists what Grasshopper `.ghx` definitions need: recorded plug-in libraries, components, script components, clusters, and absolute file paths. With an allowlist it can fail a CI build. It reads **`.ghx` only**: binary `.gh` is not supported, and Grasshopper 2 `.ghz` files are reported as not read. With `--yak` it looks up which plug-ins publish a Rhino 9 build on McNeel's Yak package server (opt-in network use; published builds, not tested compatibility). `--installed` is an offline check against a list of installed plug-ins. See its [README](ghx-deps/README.md).
+[`ghx-deps`](ghx-deps/) lists what Grasshopper definitions need: recorded plug-in libraries, components, script components, clusters, and absolute file paths. With an allowlist it can fail a CI build. It reads `.ghx`, and binary `.gh` with a best-effort reader (a `.gh` it cannot read completely is reported as not read); Grasshopper 2 `.ghz` files are reported as not read. With `--yak` it looks up which plug-ins publish a Rhino 9 build on McNeel's Yak package server (opt-in network use; published builds, not tested compatibility). `--installed` is an offline check against a list of installed plug-ins. See its [README](ghx-deps/README.md).
 
 ```text
 python -m pip install ./ghx-deps

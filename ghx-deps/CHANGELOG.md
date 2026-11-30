@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `ghx-deps` and `ghx-deps-diff` read binary `.gh` files with a best-effort reader (standard library only, GH_IO is not used). A `.gh` is read completely or reported as not read (exit 2) with the reason and a hint to save as `.ghx`; there is no partial result. Before, every `.gh` was reported as not read.
+- The file format is detected from the first bytes instead of the file name. A `.ghx` that is really binary is read as `.gh`, and a `.gh` that is really XML is read as `.ghx`, each with a warning.
+- JSON: each file entry gains `source_format` (`"ghx"` or `"gh"`) and `warnings`; `.gh` entries also gain `reader` (`best_effort: true`). Existing keys and `schema_version` are unchanged. Markdown marks `.gh` files as read with the best-effort reader and lists warnings.
+- Python API: `Manifest` gains `source_format` and `warnings`; `read_definition(path, allow_gh=False)` and the new `load_definition()`; module `ghxdeps.ghio_binary` with `read_gh_tree()` and `Limits`.
+- `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only.
+
 ## 0.2.1 (2026-11-29)
 
 - New command: `ghx-sliders` lists the nickname, instance ID, saved value, minimum and maximum of each top-level Number Slider in a `.ghx`. Numeric fields stay strings. Missing fields are null in JSON and `?` in text. Cluster interiors are not read. Tested against a committed fixture that follows the public GH_IO XML layout of that component (not a file saved by Grasshopper itself).

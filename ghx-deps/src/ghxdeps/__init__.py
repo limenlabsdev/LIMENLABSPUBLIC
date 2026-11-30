@@ -1,4 +1,4 @@
-"""ghxdeps: headless dependency manifest for Grasshopper .ghx definitions.
+"""ghxdeps: headless dependency manifest for Grasshopper .ghx and .gh definitions.
 
 Installs the ``ghx-deps`` command. Standard library only; Rhino and
 Grasshopper are not required, and files are never modified.
