@@ -10,7 +10,7 @@ body:
     id: tool
     attributes:
       label: Tool
-      options: ["inspect3dm (3dm-inspect)", "3dm-diff", "3dm-layers, 3dm-tags, 3dm-duplicates or 3dm-views", "ghx-deps", "ghx-deps-diff, ghx-groups, ghx-notes or ghx-wires"]
+      options: ["inspect3dm (3dm-inspect)", "3dm-diff", "3dm-layers, 3dm-tags, 3dm-duplicates or 3dm-views", "ghx-deps", "ghx-deps-diff, ghx-groups, ghx-notes, ghx-wires or ghx-sliders", "ghx-scripts"]
     validations:
       required: true
   - type: input

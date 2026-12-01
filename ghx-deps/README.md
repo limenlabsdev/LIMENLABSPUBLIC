@@ -147,9 +147,71 @@ A definition's script components run as soon as Grasshopper solves it, and Rhino
 - the **package references** in each source, as documented in Rhino's [Script Package References](https://developer.rhino3d.com/guides/scripting/advanced-packages/): `#r:` / `#requirements:`, `#r "pip: …"` (git URLs, `--index-url`, `--extra-index-url`, `--find-links`, `--no-index`, `--editable`), PEP 723 `# /// script` dependencies, `#r "nuget: …"`, `#r "yak: …"`, assembly files, `#wheel:`, and `# env:` / `# venv:`. Each is flagged `git_url`, `custom_index`, `local_path`, `editable`, `no_index` or `unpinned` (no `==` pin) where that applies. A line that starts like a reference but isn't understood is kept as `unrecognised`, so references are over-reported rather than missed. Every line is read, not only a header;
 - Trigger timers (interval, number of targets), Hops components (definition location, URL or path) and Expression components.
 
-`--show-code` adds the source to the report; `--extract DIR` writes each embedded source to `DIR` under a generated name (`001-0001-python3-r8-b4631747.py`), never a name taken from the file, never overwriting a file, without the executable bit. Names and code are printed with control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`. `--format json` (schema `ghx-scripts/1`) and `--format md` are available.
+```text
+ghx-scripts 00_install.ghx                                   # text report
+ghx-scripts definitions/ --format json > scripts.json        # every .ghx and .gh in the folder, recursively
+ghx-scripts definitions/ --format md > scripts.md
+ghx-scripts design.gh --extract review/                      # write the embedded sources to review/
+ghx-scripts definitions/ --fail-on packages --fail-on hops   # CI: exit 1 if a file asks for a package or calls Hops
+```
 
-`--fail-on code|packages|git|custom-index|local-path|timer|hops|any` (repeatable) exits 1 when a file has that, for CI and agent pipelines. Exit 0 means every file was read; 2 means a file, or a cluster in it, could not be read (a definition is never reported as having no scripts when part of it was not read), or bad arguments.
+There is no `--output` option; redirect standard output to keep a report. A folder is searched recursively. The report lists the `.ghx` files (and any `.ghz`, reported as not read) first and then the `.gh` files, each in path order. A file named on the command line is read whatever its extension; its first bytes decide the format.
+
+Example: the MIT-licensed workshop file [`00_install.ghx`](https://github.com/gramaziokohler/workshop_compas_fab_2/blob/aa1e06466d667ff8f30e3d7e14acb04023ab0281/examples/00_install.ghx) (not included in this repository) has one Rhino 8 Python 3 Script that asks Rhino to install `compas_fab` into an environment named `workshop_fab2`:
+
+```console
+$ ghx-scripts 00_install.ghx
+00_install.ghx (ghx): 1 code component(s), 1 package reference(s), 0 timer(s), 0 Hops, 0 expression(s), 0 cluster(s) opened
+  CODE  python3-r8 "Python 3 Script" shown as "Check installation"  13 lines, 221 bytes, sha256 f5ba265fe16c5f8b
+        line 1: pip compas_fab>=2 [unpinned]
+        line 2: venv workshop_fab2
+This lists code and package references; it does not say whether they are harmful. Locked/Hidden state is shown only when saved in the file.
+$ ghx-scripts 00_install.ghx --fail-on packages > /dev/null; echo $?
+1
+```
+
+`# env:` and `# venv:` lines name an environment, not a package: they are listed but not counted as package references. A component inside a cluster gets `in cluster Outer > Inner` after its name. Its saved state follows in brackets, for example `[locked (disabled)]` or `[locked (disabled), preview off]`; nothing is shown when the file saved neither item.
+
+`--show-code` adds the source to the text report (each line starts with `| `) and to JSON (key `source`). The Markdown report never contains source code. Names and code are printed with control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`.
+
+`--extract DIR` writes each embedded source to `DIR` (created if needed) under a generated name, never a name taken from the file: the file's number and the component's number in report order (counting only files that were read), the component kind, the first 8 hex digits of its instance GUID, and `.py`, `.cs` or `.txt`, for example `001-0001-python3-r8-b4631747.py`. Files are created without the executable bit and hold the source exactly as saved: they are **not** cleaned of control characters, so open them in an editor that shows them. Linked (not embedded) sources are not written. An existing file is never overwritten: the first name that already exists stops the extraction with exit 2 (`could not extract (File exists); nothing is overwritten.`), and files written before it stay. Use a new, empty directory for each run. The report is printed first, and extraction also runs when a file could not be read or a `--fail-on` condition is hit; standard error says how many files were written.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every file read; no `--fail-on` condition hit (or none given) |
+| 1 | Every file read; at least one file hits a `--fail-on` condition |
+| 2 | A file, or a cluster in it, could not be read (including a missing path, a folder with no `.ghx` or `.gh`, and Grasshopper 2 `.ghz`); bad arguments; or `--extract` could not write. This wins over 1: a definition is never reported as having no scripts when part of it was not read |
+
+`--fail-on` is repeatable; each condition is checked per file, and one file that hits one condition is enough for exit 1:
+
+| `--fail-on` | Hit when a file has |
+|---|---|
+| `code` | a script component of any kind, including `unknown-code`, linked and locked (disabled) ones |
+| `packages` | a package reference: pip, NuGet, Yak, wheel, assembly, or `unrecognised` (`# env:` / `# venv:` lines do not count) |
+| `git` | a pip reference with a `git+` URL (flag `git_url`) |
+| `custom-index` | a pip reference whose `--index-url` / `-i`, `--extra-index-url` or `--find-links` / `-f` is a URL (flag `custom_index`) |
+| `local-path` | a reference to a local path: an index or find-links path, `--editable`, a package, wheel or assembly given as a path (flag `local_path`) |
+| `timer` | a Trigger component |
+| `hops` | a Hops component |
+| `any` | `code`, `packages`, `timer` or `hops`. Expression components are listed but no condition checks them |
+
+**JSON (`ghx-scripts/1`).** The document has `schema` (`"ghx-scripts/1"`), `files` (one entry per file read) and `errors` (`file` and `error` for each file not read). Each file entry has:
+
+- `file`, `source_format` (`"ghx"` or `"gh"`), `warnings`;
+- `code_components`, one per script component: `kind` (`python3-r8`, `ironpython2-r8`, `csharp-r8`, `ghpython`, `csharp-legacy` or `unknown-code`), `type_guid`, `name`, `nickname`, `instance_guid`, `cluster_path` (the names of the enclosing clusters from the top level down; empty at the top level), `embedded`, `lines`, `bytes`, `sha256` (of the source as UTF-8; `0`, `0` and `null` for a linked source), `directives`, `locked`, `hidden`; and only when they apply `linked_path`, `heuristic: true` (an `unknown-code` entry found by item shape), `decode_errors` (characters that were not valid UTF-8 and were replaced) and `source` (with `--show-code`);
+- each directive has `provider` (`pip`, `nuget`, `yak`, `wheel`, `assembly`, `env`, `venv` or `unrecognised`), `spec`, `line` (1-based) and `flags` (any of `git_url`, `custom_index`, `local_path`, `editable`, `no_index`, `unpinned`, `pep723`, `unterminated_block`, `line_too_long`);
+- `triggers` (`name`, `nickname`, `instance_guid`, `cluster_path`, `interval_ms`, which is null when the saved value is not a plain number, and `targets`), `hops` (the same first four, plus `location`, `location_kind` `"url"`, `"path"` or `"none"`, and `synchronous`) and `expressions` (the same first four, plus `expression`, cut at 500 characters);
+- `clusters`: `count` (cluster definitions opened), `max_depth`, and `not_inspected`, which is always 0 because a cluster that cannot be opened makes the whole file not read;
+- `enabled_state`: always `"per component"` (see `locked` / `hidden`);
+- `summary`: the counts `--fail-on` checks: `code`, `packages`, `git`, `custom_index`, `local_path`, `timer`, `hops`, plus `expressions`.
+
+The Markdown report has one table per file (Kind, Name as name / nickname, Cluster, Lines, State, Package references) and a line with the timer, Hops, expression and cluster counts. Its State column says `not saved` where JSON says `"not read"`.
+
+**Limits.** At most 4 MiB of source per component and 64 MiB per file, checked before the base64 text is decoded; over that, the file is not read (exit 2). The `.gh` and cluster limits above also apply. From Python, `ghxdeps.scripts.read_scripts(path, limits=ScriptLimits(...))` changes the source limits.
+
+**Supported.** Python 3.10 or newer; tested on Python 3.10 to 3.14 on Linux, not on Windows or macOS. Grasshopper 1 `.ghx` and `.gh`, clusters included. Component types: the Rhino 8 Script components (Python 3, IronPython 2 and C#, whose source is stored as base64), GhPython Script and the legacy C# Script, recognised by type GUIDs taken from openly published files. Not checked: files saved by Rhino 9, the Rhino 8 Script component's linked-file mode, and password-protected clusters.
+
+**Not checked in Rhino.** Everything above comes from reading saved files; Rhino and Grasshopper were not run. The meaning of `Locked` and `Hidden` is taken from how public files save them, not confirmed by toggling them in Grasshopper. Reference keywords are matched in lower case only, so `#R:` and `#Requirements:` lines are not listed; whether Rhino reads them is not known. A short-form line with pip options (`#requirements: --index-url https://… numpy`) is listed as one `unrecognised` reference, which counts for `--fail-on packages` but not for `custom-index`.
 
 **What this does not tell you.** It is an inventory, not a verdict. It does not say whether code is harmful, and a file with no listed scripts can still do things when opened (plug-in components run their own code). A disabled component is shown as `locked (disabled)` only when its `Locked` item is saved; a disabled cluster or group is not followed down to the scripts inside it. Scripts in Grasshopper 2 `.ghz` files, VB Script components and data input/output components are not listed yet. Package references are read as text; whether Rhino would accept a given line is decided by Rhino.
 
@@ -157,14 +219,14 @@ A definition's script components run as soon as Grasshopper solves it, and Rhino
 
 - **Libraries** come from the definition's own `GHALibraries` list, which Grasshopper writes when it saves. If an older Grasshopper didn't record a library, `ghx-deps` can't report it.
 - **Components** are counted by their stored name and type GUID at the top level of the canvas. Components inside **clusters** are reported separately; see [Clusters](#clusters).
-- **Script components** (C#, VB, Python) are flagged by name. Libraries their code imports are not detected.
+- **Script components** (C#, VB, Python) are flagged by name in the `ghx-deps` report, and libraries their code imports are not detected. `ghx-scripts` finds script components by type instead, renamed ones included, and lists the packages their code asks Rhino to install; see [List scripts and package references before opening](#list-scripts-and-package-references-before-opening-ghx-scripts).
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
 - **Binary `.gh` files** are read with a best-effort reader; see the next section.
 - **Grasshopper 2 `.ghz` files are recognised but not parsed.** A `.ghz` is a zip archive; Grasshopper 2 keeps its plug-in requirements in an entry named `Requirements.root`, whose binary format is not documented. ghx-deps lists the archive's entries from the zip directory (nothing is extracted), says whether `Requirements.root` is present, and reports the file as not read (exit 2), so a folder gate can't pass while a `.ghz` goes unchecked. In JSON the error entry also has a `container` object (`format`, `entry_count`, `entries` (first 100), `entries_truncated`, `requirements_entry`, `requirements_parsed: false`). A zip renamed to `.ghx` is reported the same way instead of as invalid XML.
 - XML is parsed with Python's `xml.etree.ElementTree`, which does not fetch external entities. Still, only run it on files you would open in Grasshopper anyway.
 - Each `.ghx` is read into memory whole. Peak memory is roughly ten times the file size (about 0.7–0.8 GB for a 77 MB definition in our tests). There is no size limit for `.ghx`. A `.gh` is also read whole, within the limits below.
 
-Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) and binary `.gh` versions of them (written at test time by `tests/ghbin_writer.py`) on Linux, Python 3.10–3.13. `--yak` is tested with invented server answers and never uses the network in the default test run; the live Yak test is opt-in (`GHXDEPS_LIVE_YAK=1 python -m pytest ghx-deps/tests -m network`). Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
+Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) and binary `.gh` versions of them (written at test time by `tests/ghbin_writer.py`) on Linux, Python 3.10–3.14. `--yak` is tested with invented server answers and never uses the network in the default test run; the live Yak test is opt-in (`GHXDEPS_LIVE_YAK=1 python -m pytest ghx-deps/tests -m network`). Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
 
 ## Binary `.gh` files (best-effort)
 
@@ -175,7 +237,7 @@ Grasshopper saves `.gh` by default. Its binary format is not documented, so ghx-
 - **Reports.** In Markdown, the file heading says "(binary .gh, best-effort reader)" and warnings are listed under it. In JSON, every file entry has `source_format` (`"ghx"` or `"gh"`) and `warnings` (a list, usually empty); `.gh` entries also have `"reader": {"name": "ghio-binary", "version": 1, "best_effort": true}`. Existing keys are unchanged.
 - **Limits** (hostile files): 256 MiB on disk, 256 MiB after decompression (checked while decompressing), 64 levels of nesting, 1,000,000 items or sub-chunks per chunk and 1,000,000 in total (all clusters together; about 0.3–0.5 GB of memory per million in our measurements, depending on the Python version and the kind of item). Lengths and counts are checked against the bytes that are left. The limits can be changed from Python (`ghxdeps.ghio_binary.Limits`), not from the command line.
 - **Not interpreted:** byte arrays, bitmaps and internalised geometry (only their length is kept). The one exception is a cluster's stored definition, see [Clusters](#clusters).
-- **Which commands:** `ghx-deps` and `ghx-deps-diff` read `.gh`. `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only and exit 2 on `.gh`.
+- **Which commands:** `ghx-deps`, `ghx-deps-diff` and `ghx-scripts` read `.gh`. `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only and exit 2 on `.gh`.
 - **Checked against:** two openly published definitions that are available as both `.gh` and `.ghx` give the same libraries, components and file paths from either file; eleven public `.gh` files (Grasshopper 0.9.76 to 1.0.8) are read completely. These files are not included. To run the same check on your own files, put `.gh` files (with a `.ghx` of the same name, if you have one) in a folder and run `GHXDEPS_GH_SAMPLES=folder python -m pytest ghx-deps/tests -k real_samples`.
 - **Not checked:** `.gh` files saved by Rhino 9, and nine value types that did not occur in any sample.
 
@@ -197,12 +259,15 @@ A cluster stores its inner definition as a byte array (`ClusterDocument`): in a 
 - **Plug-in versions inside clusters.** A library is listed once per plug-in. When a cluster records a different version of a plug-in that is already listed (at the top level or in an earlier cluster), the first version is kept and the other one appears nowhere in the report. For the same reason `ghx-deps-diff` can't see a version change that happens only inside a cluster.
 - **Same plug-in under another name inside a cluster.** If a cluster records a plug-in with the same Id as a top-level library but a different display name, it is listed a second time, marked as used only inside clusters. This fails closed: with `--installed` or an allowlist that names only one of the two, the second entry is reported as missing or not allowed. Adding the plug-in's Id to the list matches both.
 - **Backticks in file paths.** A file path that contains a backtick (`` ` ``) breaks the code formatting of that line in the Markdown report. JSON is not affected.
+- **`ghx-scripts`: a very long line in a PEP 723 block.** A line longer than 4,096 characters inside a `# /// script` block is skipped without a note; the other entries in the block are still listed. Outside such a block, a long line that starts like a reference is listed as `unrecognised` with the flag `line_too_long`.
+- **`ghx-scripts`: a byte-order mark before line 1.** If a script's source starts with a byte-order mark (U+FEFF), a reference on its first line is not listed. Whether Rhino reads such a line is not known.
+- **`ghx-scripts`: extra base64 padding.** A Rhino 8 Script whose stored source ends in superfluous `=` padding is read on Python 3.10 and 3.11 but reported as not read (exit 2) on Python 3.12 and later, so the same file can give different exit codes on different Pythons. Grasshopper is not expected to write such text.
 
 **Fixed in 0.2.0:** an allowlist that starts with a UTF-8 byte-order mark no longer loses its first entry. In 0.1.0, the first name in such a file never matched, so it was reported as not allowed (exit 1). Windows PowerShell 5.1 (`Out-File -Encoding utf8`) and older Notepad versions write the mark. If you still use 0.1.0, put a `#` comment on the first line or save the file as UTF-8 without BOM.
 
 ## Report issues
 
-Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output (`--format json` output is the most useful). For a `--yak` problem, say whether you used `--yak-cache`, `--yak-offline` or `--yak-source`. For a `.gh` that is reported as not read, include the reason line from the report, and say whether the same definition saved as `.ghx` (File > Save As) reads. Attach a file only if you are allowed to share it.
+Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output (`--format json` output is the most useful). For a `--yak` problem, say whether you used `--yak-cache`, `--yak-offline` or `--yak-source`. For a `.gh` that is reported as not read, include the reason line from the report, and say whether the same definition saved as `.ghx` (File > Save As) reads. For `ghx-scripts`, include the `--format json` report (leave out `--show-code` unless you may share the code), the Rhino version that saved the file, and which component or reference was missed or misread. Attach a file only if you are allowed to share it. If `--extract` writes outside its directory or follows a link, report it privately as described in [SECURITY.md](../SECURITY.md).
 
 ## License
 
