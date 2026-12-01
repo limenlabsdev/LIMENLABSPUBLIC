@@ -418,3 +418,75 @@ def test_text_and_markdown_show_locked_and_preview_off(tmp_path, cli):
     assert "Locked/Hidden state is shown only when saved in the file" in out
     code, out, _ = cli(path, "--format", "md")
     assert code == 0 and "| State |" in out and "| locked (disabled), preview off |" in out
+
+
+# --- ghx-scripts fixes (2026-12-01) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("src,expected", [
+    ('# /// script\n# dependencies = ["requests[socks]>=2", "numpy"]\n# ///\n',
+     [("pip", "requests[socks]>=2", 2), ("pip", "numpy", 2)]),
+    ('# /// script\n# dependencies = [\n#   "requests[socks,http2]==2.32",\n#   \'pandas[excel]\',\n#   "numpy",\n# ]\n# ///\n',
+     [("pip", "requests[socks,http2]==2.32", 3), ("pip", "pandas[excel]", 4), ("pip", "numpy", 5)]),
+    ('# /// script\n# dependencies = ["a[x]"]\n# requires-python = ">=3.9"\n# ///\n', [("pip", "a[x]", 2)]),
+])
+def test_pep723_extras_keep_the_whole_dependency_list(src, expected):
+    assert [(d.provider, d.spec, d.line) for d in parse_directives(src)] == expected
+    assert all("pep723" in d.flags for d in parse_directives(src))
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_fail_on_packages_sees_pep723_entries_with_extras(tmp_path, form, cli):
+    src = '# /// script\n# dependencies = ["requests[socks]>=2", "numpy"]\n# ///\nimport requests\n'
+    path = write(tmp_path, [code_obj("python3-r8", src)], form)
+    assert cli(path, "--fail-on", "packages")[0] == 1
+
+
+def test_long_line_inside_a_pep723_block_is_reported():
+    src = '# /// script\n# dependencies = [\n#   "numpy",\n#   "' + "x" * 5000 + '",\n#   "scipy",\n# ]\n# ///\n'
+    got = [(d.provider, d.flags, d.line) for d in parse_directives(src)]
+    assert got == [("pip", ["pep723", "unpinned"], 3), ("unrecognised", ["line_too_long", "pep723"], 4),
+                   ("pip", ["pep723", "unpinned"], 5)]
+    unterminated = '# /// script\n# dependencies = [\n#   "' + "y" * 5000 + '",\n#   "numpy",\n'
+    assert [(d.provider, d.flags, d.line) for d in parse_directives(unterminated)] == [
+        ("unrecognised", ["line_too_long", "pep723", "unterminated_block"], 3),
+        ("pip", ["pep723", "unpinned", "unterminated_block"], 4)]
+
+
+def test_a_leading_byte_order_mark_does_not_hide_line_1():
+    assert [(d.provider, d.spec, d.line) for d in parse_directives("\ufeff#r: numpy\nimport numpy\n")] == \
+        [("pip", "numpy", 1)]
+    assert parse_directives("x = 1\n\ufeff#r: numpy\n") == []      # only a BOM at the very start is dropped
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("text", ["QUJD=", "QUJD==", "QQ", "QUI", "QUJDR"])
+def test_base64_with_a_bad_length_is_not_read_on_any_python(tmp_path, form, text, cli):
+    path = write(tmp_path, [code_obj("python3-r8", raw_text=text)], form)
+    with pytest.raises(GhxError, match="not valid base64"):
+        read_scripts(path)
+    code, out, err = cli(path)
+    assert code == 2 and "Traceback" not in out + err
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("interval,expected", [
+    ("\u00b2", None), ("\u0663", None), ("9" * 5000, None), ("12345678901", None), (" 12 ", 12), ("0", 0),
+    ("-5", None), ("1e3", None), ("", None), ("4294967295", 4294967295),
+])
+def test_trigger_interval_never_crashes(tmp_path, form, interval, expected, cli):
+    objs = [plain_obj(TRIGGER, "Trigger", ("Interval", "gh_string", interval), index=0),
+            code_obj("ghpython", index=1)]
+    path = write(tmp_path, objs, form)
+    r = read_scripts(path)
+    assert [t["interval_ms"] for t in r.triggers] == [expected]
+    code, out, err = cli(path, "--format", "json")
+    assert code == 0 and json.loads(out)["files"][0]["triggers"][0]["interval_ms"] == expected
+
+
+def test_help_says_any_file_and_mentions_extract_and_markdown(cli):
+    code, out, _ = cli("--help")
+    flat = " ".join(out.split())
+    assert code == 0
+    assert "exit 1 when any file has this" in flat
+    assert "--extract fails" in flat
+    assert "not in md" in flat

@@ -180,6 +180,8 @@ def _r8_source(container: ET.Element, budget: _Budget, where: str) -> tuple[str,
     el = _item(container.find("chunks/chunk[@name='Script']"), "Text")
     text = "".join((el.text or "").split()) if el is not None else ""
     budget.take(len(text) * 3 // 4, where)          # checked before decoding
+    if len(text) % 4:                               # same answer on every Python (3.12+ rejects excess '=')
+        raise GhxError(f"{where}: its Script text is not valid base64")
     try:
         raw = base64.b64decode(text, validate=True)
     except (binascii.Error, ValueError):
@@ -256,7 +258,7 @@ def _walk(definition: ET.Element, report: ScriptReport, limits: ScriptLimits) ->
                     "instance_guid": sanitize(_val(container, "InstanceGuid")), "cluster_path": list(path)}
             if guid == TRIGGER:
                 interval = _val(container, "Interval") or _val(container, "TimerInterval")
-                report.triggers.append({**base, "interval_ms": int(interval) if interval.strip().isdigit() else None,
+                report.triggers.append({**base, "interval_ms": int(interval) if _INTERVAL.fullmatch(interval.strip()) else None,
                                         "targets": len(container.findall("items/item[@name='Target']"))})
             elif guid == HOPS:
                 loc = _val(container, "RemoteDefinitionLocation").strip()
@@ -367,11 +369,13 @@ def extract(reports, directory: str | Path) -> list[Path]:
     return written
 
 
+_INTERVAL = re.compile(r"[0-9]{1,10}")   # ASCII digits only: str.isdigit() accepts "²" and int() then fails
+
 EPILOG = """\
 exit codes:
   0  every file read; no --fail-on condition hit
   1  every file read; a --fail-on condition hit
-  2  a file (or a cluster in it) could not be read, or bad arguments
+  2  a file (or a cluster in it) could not be read, --extract fails, or bad arguments
 
 This is an inventory of what a definition would run and what its scripts ask Rhino to
 install. It does not decide whether code is harmful. A component's saved Locked
@@ -386,10 +390,10 @@ def main(argv=None) -> int:
                                              "calls in a Grasshopper .ghx or .gh before opening it, without Rhino.")
     ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx or .gh file, or folder (searched recursively)")
     ap.add_argument("--format", choices=("text", "json", "md"), default="text")
-    ap.add_argument("--show-code", action="store_true", help="include each script's source in the report")
+    ap.add_argument("--show-code", action="store_true", help="include each script's source in the report (text and json; not in md)")
     ap.add_argument("--extract", metavar="DIR", help="write each script's source to DIR (generated names, no overwrite)")
     ap.add_argument("--fail-on", action="append", choices=FAIL_ON, default=[],
-                    help="exit 1 when the file has this (repeatable)")
+                    help="exit 1 when any file has this (repeatable)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as exc:

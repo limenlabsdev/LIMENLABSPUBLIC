@@ -122,16 +122,20 @@ def _full(body: str, line: int, raw: str) -> list[Directive]:
 def parse_directives(text: str) -> list[Directive]:
     """Package references in ``text`` (Python or C# source), in source order."""
     out: list[Directive] = []
-    in_block, block = False, []
+    in_block, block, long_in_block = False, [], []
+    if text.startswith("\ufeff"):          # a leading BOM must not hide a reference on line 1
+        text = text[1:]
     for n, raw in enumerate(text.splitlines(), 1):
         if len(raw) > MAX_LINE:
-            if _LOOKS.match(raw[:64]):
+            if in_block:   # reported, never dropped: it may be one of the block's dependencies
+                long_in_block.append((n, raw[:200]))
+            elif _LOOKS.match(raw[:64]):
                 out.append(Directive("unrecognised", raw[:200], n, ["line_too_long"]))
             continue
         if in_block:
             if _PEP723_CLOSE.match(raw):
-                out += _pep723(block)
-                in_block, block = False, []
+                out += _block(block, long_in_block)
+                in_block, block, long_in_block = False, [], []
             else:
                 block.append((n, re.sub(r"^[ \t]*#[ \t]?", "", raw)))
             continue
@@ -153,8 +157,15 @@ def parse_directives(text: str) -> list[Directive]:
                 out += [_short_pip(tok, n) for tok in _split_short(rest)] or [Directive("unrecognised", raw.strip(), n)]
             continue
     if in_block:   # unterminated block: still report what it asks for
-        out += _pep723(block, ["unterminated_block"])
+        out += _block(block, long_in_block, ["unterminated_block"])
     return out
+
+
+def _block(block, long_lines, extra=()) -> list[Directive]:
+    """A PEP 723 block's dependencies plus its over-long lines (``line_too_long``), in source order."""
+    found = _pep723(block, extra)
+    found += [Directive("unrecognised", text, n, sorted({"line_too_long", "pep723", *extra})) for n, text in long_lines]
+    return sorted(found, key=lambda d: d.line)
 
 
 def _pep723(block: list[tuple[int, str]], extra=()) -> list[Directive]:
@@ -166,7 +177,9 @@ def _pep723(block: list[tuple[int, str]], extra=()) -> list[Directive]:
             if not m:
                 continue
             collecting, content = True, m.group(1)
-        body, closed = content.split("]", 1)[0], "]" in content
+        unquoted = _QUOTED.sub(lambda m: " " * len(m.group(0)), content)   # ']' inside "a[b]" is not the end
+        cut = unquoted.find("]")
+        body, closed = (content[:cut], True) if cut >= 0 else (content, False)
         for q in _QUOTED.finditer(body):
             d = _pip(q.group(1) if q.group(1) is not None else q.group(2), n)
             d.flags = sorted(set(d.flags) | {"pep723", *extra})
