@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New command: `ghx-scripts` lists the script components of a `.ghx` or `.gh` by component type (Python 3, IronPython 2 and C# Script from Rhino 8+, GhPython, legacy C#; renamed user objects included; clusters at any depth), the package references in their source (pip incl. git URLs and other indexes, PEP 723, NuGet, Yak, assemblies, wheels, env/venv), Trigger timers, Hops and Expression components, without running anything. Text, JSON (`ghx-scripts/1`) or Markdown; `--show-code`, `--extract DIR`, `--fail-on`. An unreadable file or cluster exits 2. It is an inventory, not a judgement of whether code is harmful.
 - `ghx-deps` and `ghx-deps-diff` read binary `.gh` files with a best-effort reader (standard library only, GH_IO is not used). A `.gh` is read completely or reported as not read (exit 2) with the reason and a hint to save as `.ghx`; there is no partial result. Before, every `.gh` was reported as not read.
 - The file format is detected from the first bytes instead of the file name. A `.ghx` that is really binary is read as `.gh`, and a `.gh` that is really XML is read as `.ghx`, each with a warning.
 - JSON: each file entry gains `source_format` (`"ghx"` or `"gh"`) and `warnings`; `.gh` entries also gain `reader` (`best_effort: true`). Existing keys and `schema_version` are unchanged. Markdown marks `.gh` files as read with the best-effort reader and lists warnings.

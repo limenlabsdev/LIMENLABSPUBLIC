@@ -83,7 +83,7 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 
 ## Commands in this package
 
-`python -m pip install ./ghx-deps` installs six commands. All read `.ghx` (XML) only and never modify the file.
+`python -m pip install ./ghx-deps` installs seven commands. None of them modifies the file or runs anything in it.
 
 | Command | What it reports | Output |
 |---|---|---|
@@ -93,8 +93,9 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 | `ghx-notes` | Saved Panel and Scribble text | JSON |
 | `ghx-wires` | Saved wire endpoints and the objects that own them | JSON |
 | `ghx-sliders` | Saved Number Slider nicknames, values and ranges | Text or JSON |
+| `ghx-scripts` | Script components (by type), the packages their code asks Rhino to install, timers, Hops and expressions, clusters included; `.ghx` and `.gh` | Text, JSON or Markdown |
 
-`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added in 0.2.0. `ghx-sliders` is new in 0.2.1. These extra commands have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak`, `--installed` and `--fail-on` belong to `ghx-deps` only.
+`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added in 0.2.0. `ghx-sliders` is new in 0.2.1. These extra commands have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak` and `--installed` belong to `ghx-deps` only; `ghx-scripts` has its own `--fail-on` conditions (below).
 
 ### Compare two revisions
 
@@ -137,6 +138,20 @@ Both commands emit a JSON array to stdout in archive order. Redirect output to a
 Run `ghx-sliders design.ghx` to see each top-level Number Slider's nickname, instance ID, saved value, minimum and maximum. The ID distinguishes sliders with the same nickname. Add `--json` for an array in archive order. Numeric fields are strings, so the exact saved text is kept. Missing values appear as null in JSON and as `?` in text. The command reads the saved definition without running it. Sliders inside cluster definitions are outside its scope. It recognises only Grasshopper's built-in Number Slider type (`57da07bd-ecab-415d-9d86-af36d7073abc`), not other slider-like components.
 
 Valid input exits 0, including a canvas with zero sliders. Invalid input exits 2 with a diagnostic on stderr.
+
+### List scripts and package references before opening (`ghx-scripts`)
+
+A definition's script components run as soon as Grasshopper solves it, and Rhino 8/9 Script components install the packages named in their source when they build. `ghx-scripts design.gh` lists, without Rhino and without running anything:
+
+- every script component, found by its **component type**, not its name, at any cluster depth: Python 3, IronPython 2 and C# Script (Rhino 8+), GhPython Script and the legacy C# Script. A script saved under another name, such as a plug-in's user object, is listed with its saved name next to its type. Each entry gives where it is (cluster path), lines, bytes and the SHA-256 of the source, or the linked file path when the source is not embedded. An object of an unknown type that carries script items is listed as `unknown-code` (found by item shape);
+- the **package references** in each source, as documented in Rhino's [Script Package References](https://developer.rhino3d.com/guides/scripting/advanced-packages/): `#r:` / `#requirements:`, `#r "pip: …"` (git URLs, `--index-url`, `--extra-index-url`, `--find-links`, `--no-index`, `--editable`), PEP 723 `# /// script` dependencies, `#r "nuget: …"`, `#r "yak: …"`, assembly files, `#wheel:`, and `# env:` / `# venv:`. Each is flagged `git_url`, `custom_index`, `local_path`, `editable`, `no_index` or `unpinned` (no `==` pin) where that applies. A line that starts like a reference but isn't understood is kept as `unrecognised`, so references are over-reported rather than missed. Every line is read, not only a header;
+- Trigger timers (interval, number of targets), Hops components (definition location, URL or path) and Expression components.
+
+`--show-code` adds the source to the report; `--extract DIR` writes each embedded source to `DIR` under a generated name (`001-0001-python3-r8-b4631747.py`), never a name taken from the file, never overwriting a file, without the executable bit. Names and code are printed with control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`. `--format json` (schema `ghx-scripts/1`) and `--format md` are available.
+
+`--fail-on code|packages|git|custom-index|local-path|timer|hops|any` (repeatable) exits 1 when a file has that, for CI and agent pipelines. Exit 0 means every file was read; 2 means a file, or a cluster in it, could not be read (a definition is never reported as having no scripts when part of it was not read), or bad arguments.
+
+**What this does not tell you.** It is an inventory, not a verdict. It does not say whether code is harmful, and a file with no listed scripts can still do things when opened (plug-in components run their own code). It does not read whether a component is disabled. Scripts in Grasshopper 2 `.ghz` files, VB Script components and data input/output components are not listed yet. Package references are read as text; whether Rhino would accept a given line is decided by Rhino.
 
 ## What it reads, and what it can't see
 

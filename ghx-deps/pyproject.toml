@@ -25,6 +25,7 @@ ghx-groups = "ghxdeps.groups:main"
 ghx-notes = "ghxdeps.canvas:notes_cli"
 ghx-wires = "ghxdeps.canvas:wires_cli"
 ghx-sliders = "ghxdeps.sliders:main"
+ghx-scripts = "ghxdeps.scripts:entry"
 
 [tool.setuptools.packages.find]
 where = ["src"]
