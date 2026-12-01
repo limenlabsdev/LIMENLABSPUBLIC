@@ -332,7 +332,7 @@ def test_json_shape_and_folder_scan(tmp_path, cli):
     f = doc["files"][0]
     assert set(f) == {"file", "source_format", "warnings", "code_components", "triggers", "hops", "expressions",
                       "clusters", "enabled_state", "summary"}
-    assert f["enabled_state"] == "not read" and "source" not in f["code_components"][0]
+    assert f["enabled_state"] == "per component" and "source" not in f["code_components"][0]
     assert f["summary"]["packages"] == 1      # pip compas_fab; the venv line is not a package
 
 
@@ -356,5 +356,65 @@ def test_real_public_samples():
     assert [(x.provider, x.spec) for x in r.code[0].directives] == [("pip", "compas_fab>=2"), ("venv", "workshop_fab2")]
     r = read_scripts(d / "02_receive_values.ghx")     # gramaziokohler/workshop_ds_2023, MIT
     assert [c.kind for c in r.code] == ["ghpython"] * 3 and [t["interval_ms"] for t in r.triggers] == [2000]
+    assert [c.locked for c in r.code].count(True) == 1                   # one GhPython saved with Locked=true
+    assert all(c.locked in (True, None) and c.hidden is None for c in r.code)
     r = read_scripts(d / "alternative_weather.gh")    # ladybug-tools/lbt-grasshopper-samples, AGPL-3.0
     assert any(c.kind == "ghpython" and c.name == "DF Write EPW" for c in r.code)
+
+
+# --- O-2: saved Locked / Hidden state per code component --------------------------------------
+
+def _with_state(obj, **state):
+    """Add Container items Locked/Hidden (gh_bool) as seen on script components in public files."""
+    items = obj.find("chunks/chunk[@name='Container']/items")
+    for name, text in state.items():
+        ET.SubElement(items, "item", name=name, type_name="gh_bool").text = text
+    items.set("count", str(len(items)))
+    return obj
+
+
+@pytest.mark.parametrize("form", ["gh", "ghx"])
+@pytest.mark.parametrize("kind", ["python3-r8", "ghpython", "csharp-legacy"])
+def test_locked_and_hidden_are_read_per_component(tmp_path, form, kind):
+    objs = [_with_state(code_obj(kind, index=0), Locked="true", Hidden="true"),
+            _with_state(code_obj(kind, index=1, instance="b4631747-c137-4ce9-9a00-000000000002"), Locked="false"),
+            code_obj(kind, index=2, instance="b4631747-c137-4ce9-9a00-000000000003")]
+    r = read_scripts(write(tmp_path, objs, form))
+    assert [(c.locked, c.hidden) for c in r.code] == [(True, True), (False, None), (None, None)]
+    d = [c.to_dict() for c in r.code]
+    assert [(x["locked"], x["hidden"]) for x in d] == [(True, True), (False, "not read"), ("not read", "not read")]
+
+
+@pytest.mark.parametrize("form", ["gh", "ghx"])
+def test_locked_state_inside_a_cluster_is_read(tmp_path, form):
+    r = read_scripts(write(tmp_path, [in_clusters(_with_state(code_obj("ghpython"), Locked="true"), 2)], form))
+    assert [(c.cluster_path, c.locked) for c in r.code] == [(["Outer", "Inner"], True)]
+
+
+def test_state_with_an_unexpected_value_is_not_read(tmp_path):
+    obj = _with_state(code_obj("ghpython"), Locked="maybe", Hidden="")
+    r = read_scripts(write(tmp_path, [obj], "ghx"))
+    assert (r.code[0].locked, r.code[0].hidden) == (None, None)
+    assert r.code[0].to_dict()["locked"] == "not read"
+
+
+def test_state_items_of_parameters_are_not_the_component_state(tmp_path):
+    obj = code_obj("ghpython")
+    param = B.chunk("param_input", [("Locked", "gh_bool", "true"), ("Hidden", "gh_bool", "true")])
+    container = obj.find("chunks/chunk[@name='Container']")
+    box = container.find("chunks")
+    if box is None:
+        box = ET.SubElement(container, "chunks", count="0")
+    box.append(param)
+    box.set("count", str(len(box)))
+    r = read_scripts(write(tmp_path, [obj], "ghx"))
+    assert (r.code[0].locked, r.code[0].hidden) == (None, None)
+
+
+def test_text_and_markdown_show_locked_and_preview_off(tmp_path, cli):
+    path = write(tmp_path, [_with_state(code_obj("ghpython"), Locked="true", Hidden="true")], "ghx")
+    code, out, _ = cli(path)
+    assert code == 0 and "[locked (disabled), preview off]" in out
+    assert "Locked/Hidden state is shown only when saved in the file" in out
+    code, out, _ = cli(path, "--format", "md")
+    assert code == 0 and "| State |" in out and "| locked (disabled), preview off |" in out

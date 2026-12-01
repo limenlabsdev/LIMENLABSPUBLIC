@@ -203,7 +203,8 @@ class _Reader:
         self.data, self.end, self.pos, self.limits = data, len(data), 0, limits
         self.budget = budget or _Budget()
         self.bad_utf8 = self.control_chars = False
-        self.cluster_payloads: list[tuple[ET.Element, bytes]] = []   # (item, raw-deflate bytes)
+        # (item, raw-deflate bytes); bytes is None for a ClusterDocument item that is not a byte array
+        self.cluster_payloads: list[tuple[ET.Element, bytes | None]] = []
 
     def left(self) -> int:
         return self.end - self.pos
@@ -314,6 +315,8 @@ class _Reader:
             self._array(code, el, keep=(code == 20 and name == CLUSTER_ITEM))
         else:
             self._fixed(code, self.take(size), el)
+        if name == CLUSTER_ITEM and code != 20:   # never skipped silently: open_clusters() rejects it
+            self.cluster_payloads.append((el, None))
         return el
 
     def _array(self, code: int, el: ET.Element, keep: bool = False) -> None:
@@ -380,7 +383,9 @@ def open_clusters(root: ET.Element, pending, *, limits: Limits = Limits(), budge
                   warnings: list[str] | None = None) -> int:
     """Open the cluster archives of ``pending`` (and the ones inside them) into ``root``.
 
-    ``pending`` is a list of ``(item element, raw-deflate bytes)`` for ``ClusterDocument`` items.
+    ``pending`` is a list of ``(item element, raw-deflate bytes)`` for ``ClusterDocument`` items;
+    ``None`` instead of bytes marks an item with a type code other than the byte array (20), which
+    is an error, so a cluster is never skipped silently.
     Each opened archive is attached to its item as ``<cluster depth="N" bytes="B">`` holding the
     inner archive's root element (named ``Document``), so a cluster's contents have the same
     shape as a definition's. Works through a queue, not recursion, so nesting costs no stack.
@@ -397,6 +402,9 @@ def open_clusters(root: ET.Element, pending, *, limits: Limits = Limits(), budge
         if depth > limits.max_cluster_depth:
             raise GhBinaryError(f"{where} is nested deeper than the reader's limit of "
                                 f"{limits.max_cluster_depth} cluster levels")
+        if payload is None:
+            raise GhBinaryError(f"{where} could not be read: its ClusterDocument item has a type code "
+                                f"that is not the byte-array type code 20")
         budget.clusters += 1
         if budget.clusters > limits.max_clusters:
             raise GhBinaryError(f"the file has more than {limits.max_clusters} cluster archives, the reader's limit")

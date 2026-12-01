@@ -1,6 +1,7 @@
 """Cluster-aware reading: nested ClusterDocument archives in .gh and .ghx (synthetic fixtures only)."""
 
 import json
+import xml.etree.ElementTree as ET
 import zlib
 
 import pytest
@@ -425,3 +426,76 @@ def test_diff_unreadable_cluster_is_exit_2(capsys, tmp_path):
     bad = B.write(_damaged(b"zzzz"), tmp_path / "b.gh", "gh")
     code, _, err = _diff_run(capsys, good, bad)
     assert code == 2 and "cluster 1 (nesting level 1) could not be read" in err
+
+
+# ---- a binary .gh ClusterDocument item with a non-byte-array type code ----
+
+def _retype_cluster_item(item, code):
+    """Give a ClusterDocument item another type code (with a value that type can encode)."""
+    for child in list(item):
+        item.remove(child)
+    item.set("type_code", str(code))
+    item.set("type_name", W.TYPES[code][0])
+    if code == 10:
+        item.text = MARKER
+    elif code == 3:
+        item.text = "7"
+    elif code == 21:
+        ET.SubElement(item, "stream", length="2")
+    return item
+
+
+@pytest.mark.parametrize("code", [10, 3, 21])
+def test_gh_cluster_item_with_another_type_code_is_an_error(tmp_path, code):
+    root = _plug_in_cluster_def()
+    _retype_cluster_item(_ghx_cluster_item(root), code)
+    path = B.write(root, tmp_path / "a.gh", "gh")
+    with pytest.raises(GhxError) as exc:
+        read_manifest(path)
+    assert "cluster 1 (nesting level 1) could not be read" in str(exc.value)
+    assert "not the byte-array type code 20" in str(exc.value)
+    assert MARKER not in str(exc.value)                                        # no file content in messages
+    assert read_manifest(path, clusters=False).cluster_scan.enabled is False   # top level still readable on request
+
+
+def test_gh_nested_cluster_item_with_another_type_code_is_an_error(tmp_path):
+    level2 = B.document([B.obj("Thing", B.GUID_PLUGIN)])
+    level1 = B.document([B.cluster_object(level2)])
+    # the level-2 ClusterDocument lives inside level 1's deflated bytes, so retype it before encoding level 1
+    _retype_cluster_item(level1.find(".//item[@name='ClusterDocument']"), 10)
+    root = B.definition([B.cluster_object(level1)])
+    with pytest.raises(GhxError, match=r"cluster 2 \(nesting level 2\) could not be read: .*type code 20"):
+        read_manifest(B.write(root, tmp_path / "a.gh", "gh"))
+
+
+def test_gh_parse_bytes_rejects_retyped_cluster_item_only_when_clusters_are_read():
+    root = _plug_in_cluster_def()
+    _retype_cluster_item(_ghx_cluster_item(root), 10)
+    raw = W.tree_to_gh(root)
+    with pytest.raises(Exception, match="type code 20"):
+        parse_gh_bytes(raw)
+    tree, _ = parse_gh_bytes(raw, clusters=False)
+    assert tree.find(".//item[@name='ClusterDocument']").get("type_code") == "10"
+
+
+def test_cli_retyped_gh_cluster_item_is_exit_2_not_a_pass(run, tmp_path):
+    root = _plug_in_cluster_def()
+    _retype_cluster_item(_ghx_cluster_item(root), 10)
+    path = B.write(root, tmp_path / "bad.gh", "gh")
+    allow = tmp_path / "allow.txt"
+    allow.write_text("Nothing\n")
+    code, out, _ = run(path, "--allowlist", allow)
+    assert code == 2 and "Not read" in out and "cluster 1 (nesting level 1) could not be read" in out
+    code, doc, _ = _json(run, path)
+    assert code == 2 and doc["files"] == [] and "type code 20" in doc["errors"][0]["message"]
+    assert run(path, "--no-clusters")[0] == 0
+
+
+def test_ghx_scripts_retyped_gh_cluster_item_is_exit_2(tmp_path, capsys):
+    from ghxdeps.scripts import main as scripts_main
+    root = _plug_in_cluster_def()
+    _retype_cluster_item(_ghx_cluster_item(root), 10)
+    path = B.write(root, tmp_path / "bad.gh", "gh")
+    code = scripts_main([str(path), "--format", "json"])
+    doc = json.loads(capsys.readouterr().out)
+    assert code == 2 and doc["files"] == [] and "type code 20" in doc["errors"][0]["error"]

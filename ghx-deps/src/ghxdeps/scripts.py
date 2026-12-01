@@ -84,6 +84,18 @@ class CodeComponent:
     heuristic: bool = False     # found by item shape, not by a known type GUID
     decode_errors: int = 0
     directives: list[Directive] = field(default_factory=list)
+    locked: bool | None = None  # saved Container item "Locked" (disabled); None when absent or not true/false
+    hidden: bool | None = None  # saved Container item "Hidden" (preview off); None when absent or not true/false
+
+    @property
+    def state_label(self) -> str:
+        """Short text for the saved state, empty when nothing was saved."""
+        parts = []
+        if self.locked is not None:
+            parts.append("locked (disabled)" if self.locked else "not locked")
+        if self.hidden is not None:
+            parts.append("preview off" if self.hidden else "preview on")
+        return ", ".join(parts)
 
     @property
     def language(self) -> str:
@@ -97,7 +109,9 @@ class CodeComponent:
              "lines": len(self.source.splitlines()) if self.embedded else 0,
              "bytes": len(raw) if self.embedded else 0,
              "sha256": hashlib.sha256(raw).hexdigest() if self.embedded else None,
-             "directives": [{**x.to_dict(), "spec": sanitize(x.spec)} for x in self.directives]}
+             "directives": [{**x.to_dict(), "spec": sanitize(x.spec)} for x in self.directives],
+             "locked": "not read" if self.locked is None else self.locked,
+             "hidden": "not read" if self.hidden is None else self.hidden}
         if not self.embedded:
             d["linked_path"] = sanitize(self.source)
         if self.heuristic:
@@ -136,7 +150,7 @@ class ScriptReport:
                 "code_components": [c.to_dict(show_code) for c in self.code],
                 "triggers": self.triggers, "hops": self.hops, "expressions": self.expressions,
                 "clusters": {"count": self.clusters, "max_depth": self.max_depth, "not_inspected": 0},
-                "enabled_state": "not read",
+                "enabled_state": "per component",
                 "summary": self.summary()}
 
 
@@ -177,6 +191,12 @@ def _r8_source(container: ET.Element, budget: _Budget, where: str) -> tuple[str,
         return decoded, max(1, decoded.count("\ufffd"))
 
 
+def _state(container: ET.Element, name: str) -> bool | None:
+    """A saved boolean item of the component itself (not of its parameters); None if absent or unclear."""
+    text = _val(container, name).strip().lower() if _item(container, name) is not None else ""
+    return {"true": True, "false": False}.get(text)
+
+
 def _plain_source(container: ET.Element, names: tuple[str, ...], budget: _Budget, where: str) -> str:
     parts = [_val(container, n) for n in names if _item(container, n) is not None]
     text = "\n".join(p for p in parts if p)
@@ -208,7 +228,8 @@ def _code_from(obj: ET.Element, container: ET.Element, path: list[str], budget: 
     else:
         source = _plain_source(container, ("ScriptSource", "AdditionalSource"), budget, where)
     c = CodeComponent(kind, guid, _val(container, "Name") or _val(obj, "Name"), _val(container, "NickName"),
-                      _val(container, "InstanceGuid"), list(path), source, embedded, heuristic, errors)
+                      _val(container, "InstanceGuid"), list(path), source, embedded, heuristic, errors,
+                      locked=_state(container, "Locked"), hidden=_state(container, "Hidden"))
     if embedded:
         c.directives = parse_directives(source)
     return c
@@ -283,7 +304,8 @@ def _text(reports, errors, show_code: bool) -> str:
             size = f"{d['lines']} lines, {d['bytes']} bytes, sha256 {d['sha256'][:16]}" if c.embedded \
                 else f"linked file {d['linked_path']}"
             tag = " (found by item shape, type not known)" if c.heuristic else ""
-            out.append(f"  CODE  {c.kind}{tag} \"{d['name']}\"{shown}{where}  {size}")
+            state = f"  [{c.state_label}]" if c.state_label else ""
+            out.append(f"  CODE  {c.kind}{tag} \"{d['name']}\"{shown}{where}  {size}{state}")
             for x in d["directives"]:
                 flags = f" [{', '.join(x['flags'])}]" if x["flags"] else ""
                 out.append(f"        line {x['line']}: {x['provider']} {x['spec']}{flags}")
@@ -298,7 +320,7 @@ def _text(reports, errors, show_code: bool) -> str:
     for path, msg in errors:
         out.append(f"{sanitize(path)}: NOT READ - {sanitize(msg)}")
     out.append("This lists code and package references; it does not say whether they are harmful. "
-               "Whether a component is disabled is not read.")
+               "Locked/Hidden state is shown only when saved in the file.")
     return "\n".join(out) + "\n"
 
 
@@ -310,13 +332,14 @@ def _md(reports, errors) -> str:
     out = ["# Script inventory (ghx-scripts)", "",
            "Lists code and package references found in each file. It does not say whether they are harmful.", ""]
     for r in reports:
-        out += [f"## {_md_cell(r.path)}", "", "| Kind | Name | Cluster | Lines | Package references |",
-                "|---|---|---|---|---|"]
+        out += [f"## {_md_cell(r.path)}", "", "| Kind | Name | Cluster | Lines | State | Package references |",
+                "|---|---|---|---|---|---|"]
         for c in r.code:
             d = c.to_dict()
             refs = "; ".join(f"{x['provider']} {x['spec']}" for x in d["directives"]) or "none"
             out.append(f"| {c.kind} | {_md_cell(d['name'] + (' / ' + d['nickname'] if d['nickname'] else ''))} | "
-                       f"{_md_cell(' > '.join(d['cluster_path'])) or 'top level'} | {d['lines']} | {_md_cell(refs)} |")
+                       f"{_md_cell(' > '.join(d['cluster_path'])) or 'top level'} | {d['lines']} | "
+                       f"{_md_cell(c.state_label) or 'not saved'} | {_md_cell(refs)} |")
         s = r.summary()
         out += ["", f"Timers: {s['timer']}. Hops: {s['hops']}. Expressions: {s['expressions']}. "
                     f"Clusters opened: {r.clusters}.", ""]
@@ -351,8 +374,9 @@ exit codes:
   2  a file (or a cluster in it) could not be read, or bad arguments
 
 This is an inventory of what a definition would run and what its scripts ask Rhino to
-install. It does not decide whether code is harmful, and it does not read whether a
-component is disabled.
+install. It does not decide whether code is harmful. A component's saved Locked
+(disabled) and Hidden (preview off) flags are shown when the file has them; when it
+does not, the state is "not read".
 """
 
 
