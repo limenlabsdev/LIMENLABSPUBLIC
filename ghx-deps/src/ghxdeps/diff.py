@@ -1,16 +1,25 @@
-"""Compare dependency inventories recorded in two Grasshopper definitions (.ghx or binary .gh)."""
+"""Compare dependency inventories recorded in two Grasshopper definitions (.ghx, binary .gh or Grasshopper 2 .ghz).
+
+Grasshopper 2 .ghz plug-ins are compared by their GH2 id: a plug-in present in both files with a
+different version or name is one change ("plugin", before/after = version, or null when absent).
+"""
 
 import argparse
 from collections import Counter
 import json
 import sys
 
-from .manifest import GhxError, read_manifest
+from .manifest import GhxError, is_ghz, read_manifest
+
+MIXED_NOTE = ("one file is a Grasshopper 2 .ghz and the other is not; their plug-ins use different id spaces "
+              "and are never paired")
 
 
 def inventory(manifest):
     records = Counter()
     for lib in manifest.libraries:
+        if is_ghz(lib):
+            continue
         key = ("library", lib.name, lib.id, lib.version, lib.assembly_version)
         records[key] += 1
     for (name, guid), count in manifest.components.items():
@@ -27,7 +36,17 @@ FIELDS = {
     "component": ("name", "id"),
     "cluster_component": ("name", "id"),
     "file": ("path",),
+    "plugin": ("gh2_id", "name", "core"),
 }
+
+
+def _plugins(manifest):
+    """gh2_id -> (name, version, core) of a .ghz's plug-in rows (first row wins for a repeated id)."""
+    out = {}
+    for lib in manifest.libraries:
+        if is_ghz(lib):
+            out.setdefault(lib.gh2_id, (lib.name, lib.version, lib.core))
+    return out
 
 
 def compare(before, after):
@@ -38,6 +57,19 @@ def compare(before, after):
             kind, *values = key
             changes.append({"kind": kind, **dict(zip(FIELDS[kind], values)),
                             "before": old[key], "after": new[key]})
+    pa, pb = _plugins(before), _plugins(after)
+    for gid in sorted(pa.keys() | pb.keys()):
+        a, b = pa.get(gid), pb.get(gid)
+        if a == b:
+            continue
+        name, _ver, core = b or a
+        change = {"kind": "plugin", "gh2_id": gid, "name": name, "core": core,
+                  "before": a[1] if a else None, "after": b[1] if b else None}
+        if a and b and a[0] != b[0]:
+            change["name_before"] = a[0]
+        if a and b and a[2] != b[2]:
+            change["core_before"] = a[2]
+        changes.append(change)
     return changes
 
 
@@ -56,6 +88,8 @@ def main(argv=None):
     for m in (before, after):
         for warning in m.warnings:
             print(f"ghx-deps-diff: warning: {warning}", file=sys.stderr)
+    if (before.source_format == "ghz") != (after.source_format == "ghz"):
+        print(f"ghx-deps-diff: note: {MIXED_NOTE}.", file=sys.stderr)
     changes = compare(before, after)
     if args.json:
         print(json.dumps(changes, indent=2))
@@ -63,6 +97,11 @@ def main(argv=None):
         for change in changes:
             kind = change["kind"]
             fields = " ".join(f"{key}={json.dumps(change[key])}" for key in FIELDS[kind])
+            if kind == "plugin":
+                b, a = change["before"] or "absent", change["after"] or "absent"
+                extra = f" (name was {json.dumps(change['name_before'])})" if "name_before" in change else ""
+                print(f"{kind} {fields}: {b} -> {a}{extra}")
+                continue
             print(f"{kind} {fields}: {change['before']} -> {change['after']}")
     else:
         print("No dependency changes.")

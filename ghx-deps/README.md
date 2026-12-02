@@ -29,7 +29,7 @@ An allowlist is a text file with one library name, assembly name or library Id p
 |---|---|
 | 0 | All files read; nothing outside the allowlist (or no allowlist given) |
 | 1 | All files read; a definition needs a library that is not on the allowlist, or another `--fail-on` condition was hit (see below) |
-| 2 | A file could not be read (including a binary `.gh` that the reader could not read completely, and Grasshopper 2 `.ghz`), bad arguments or an unreadable list file, or a Yak lookup failed for a library that a `--fail-on` condition depends on |
+| 2 | A file could not be read (including a binary `.gh` that the reader could not read completely, and a Grasshopper 2 `.ghz` without a readable `Requirements.root`), bad arguments or an unreadable list file, or a Yak lookup failed for a library that a `--fail-on` condition depends on |
 
 ## Rhino 9 readiness and pre-open check (optional)
 
@@ -79,7 +79,7 @@ The Yak HTTP interface is not formally documented. Every answer is checked for t
 
 **Cache and offline runs.** Without `--yak-cache` nothing is written to disk. With it, each answer is stored as one JSON file per request (named by a hash of the URL; it holds the URL, the UTC time it was fetched and the answer) and reused for `--yak-max-age` hours (default 24; `0` always asks the server again). The directory is created if needed and must be writable. `--yak-offline` reads only the cache and never uses the network: the directory must already exist, entries are used **whatever their age**, and a request that isn't cached becomes `lookup_failed` (exit 2 only if a `--fail-on` condition depends on it). To run offline in CI, fill the cache in an online step with the same `--yak-source`, `--target-rhino` and definitions, then restore it. The cache shows which plug-ins your definitions use, so treat it like the definitions themselves.
 
-For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record at a time and stops after 100000 file entries, so memory use doesn't grow with the archive. Entry names come from the directory record (UTF-8 when the archive marks them so, otherwise cp437); the Info-ZIP Unicode Path extra field isn't used, so the report is the same on every Python version. A damaged directory is reported as "not a readable zip".
+For a `.ghz` or other zip, ghx-deps first reads the zip's central directory one record at a time and stops after 100000 file entries, so memory use doesn't grow with the archive. Entry names come from the directory record (UTF-8 when the archive marks them so, otherwise cp437); the Info-ZIP Unicode Path extra field isn't used, so the report is the same on every Python version. A damaged directory is reported as "not a readable zip".
 
 ## Commands in this package
 
@@ -95,7 +95,7 @@ For a `.ghz` or other zip, ghx-deps reads the zip's central directory one record
 | `ghx-sliders` | Saved Number Slider nicknames, values and ranges | Text or JSON |
 | `ghx-scripts` | Script components (by type), the packages their code asks Rhino to install, timers, Hops and expressions, clusters included; `.ghx` and `.gh` | Text, JSON or Markdown |
 
-`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added in 0.2.0. `ghx-sliders` is new in 0.2.1. These extra commands have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to any of them is reported with the same not-read message and exit 2. `--yak` and `--installed` belong to `ghx-deps` only; `ghx-scripts` has its own `--fail-on` conditions (below).
+`ghx-deps-diff`, `ghx-groups`, `ghx-notes` and `ghx-wires` were added in 0.2.0. `ghx-sliders` is new in 0.2.1. These extra commands have no `--version` option; `ghx-deps --version` gives the package version. A Grasshopper 2 `.ghz` given to `ghx-groups`, `ghx-notes`, `ghx-wires`, `ghx-sliders` or `ghx-scripts` is still reported as not read (exit 2); `ghx-deps` and `ghx-deps-diff` read its plug-in requirements (see below). `--yak` and `--installed` belong to `ghx-deps` only; `ghx-scripts` has its own `--fail-on` conditions (below).
 
 ### Compare two revisions
 
@@ -155,7 +155,7 @@ ghx-scripts design.gh --extract review/                      # write the embedde
 ghx-scripts definitions/ --fail-on packages --fail-on hops   # CI: exit 1 if a file asks for a package or calls Hops
 ```
 
-There is no `--output` option; redirect standard output to keep a report. A folder is searched recursively. The report lists the `.ghx` files (and any `.ghz`, reported as not read) first and then the `.gh` files, each in path order. A file named on the command line is read whatever its extension; its first bytes decide the format.
+There is no `--output` option; redirect standard output to keep a report. A folder is searched recursively. The report lists the `.ghx` files (and any `.ghz`, reported as not read by `ghx-scripts`) first and then the `.gh` files, each in path order. A file named on the command line is read whatever its extension; its first bytes decide the format.
 
 Example: the MIT-licensed workshop file [`00_install.ghx`](https://github.com/gramaziokohler/workshop_compas_fab_2/blob/aa1e06466d667ff8f30e3d7e14acb04023ab0281/examples/00_install.ghx) (not included in this repository) has one Rhino 8 Python 3 Script that asks Rhino to install `compas_fab` into an environment named `workshop_fab2`:
 
@@ -215,6 +215,38 @@ The Markdown report has one table per file (Kind, Name as name / nickname, Clust
 
 **What this does not tell you.** It is an inventory, not a verdict. It does not say whether code is harmful, and a file with no listed scripts can still do things when opened (plug-in components run their own code). A disabled component is shown as `locked (disabled)` only when its `Locked` item is saved; a disabled cluster or group is not followed down to the scripts inside it. Scripts in Grasshopper 2 `.ghz` files, VB Script components and data input/output components are not listed yet. Package references are read as text; whether Rhino would accept a given line is decided by Rhino.
 
+## Grasshopper 2 `.ghz` files (plug-in requirements)
+
+Grasshopper 2 (Rhino 9) saves `.ghz` files, which are zip archives. When it saves, it records the plug-ins the document relied on in an entry named `Requirements.root`. `ghx-deps` and `ghx-deps-diff` read that entry, without Rhino, and report each plug-in with its name, the version it was saved with, whether it ships with Grasshopper ("core") and how many object types it contributed. Only `Requirements.root` (and the first byte of the `version` entry) is read; the document itself (`Document.root`) is not, so components, scripts, clusters and file paths are not listed for `.ghz` files.
+
+Example (a public Rhino 9 forum attachment, renamed; the file is not included in this repository):
+
+```
+## tower.ghz (Grasshopper 2 .ghz, Requirements.root)
+
+3 plug-in requirement(s) recorded: 0 third-party, 3 shipped with Grasshopper. Only the requirements entry is read; Document.root is not read, so components, scripts, clusters and file paths are not listed.
+
+No third-party plug-ins recorded.
+
+Shipped with Grasshopper (never reported as missing):
+
+| Plug-in | Version | Core | Object types | GH2 id |
+|---|---|---|---|---|
+| Annotations | 9.2.26328.7001 | yes | 1 | 00000000ef452a42b54d73b4c79a71c4 |
+| Grasshopper | 9.2.26328.7001 | yes | 4 | 000000000c39f54d8778eca7227dc7cb |
+| Metamathics | 9.2.26328.7001 | yes | 4 | 0000000087f6d34c8df8747ec632c4ca |
+```
+
+- **Third-party plug-ins are tested on synthetic files only.** Every public `.ghz` we have read so far (13 files, Rhino 9.0.26293 to 9.3.26327) records only plug-ins shipped with Grasshopper. Rows for third-party plug-ins follow the same layout in our synthetic test files, but no real `.ghz` that uses a third-party plug-in has been checked yet. If you have one that ghx-deps cannot read, please open an issue.
+- **Core plug-ins** are listed under "Shipped with Grasshopper" and are never reported as missing, not allowed, not found or without a build.
+- **Allowlist:** third-party `.ghz` plug-ins are matched by name only (a GH1 Id or a GH2 id in the list does not match them).
+- **`--yak`** looks up third-party `.ghz` plug-ins by their display name (one request each; none for core plug-ins). Grasshopper 2 says the display name is not a Yak package name, although they are often similar, so the readiness record says `"yak_match": "name"`.
+- **`--installed`** is not applied to `.ghz` plug-ins: their `installed` is `null` with an `installed_note`, and `--fail-on missing` does not fail on them.
+- **Ids:** the GH2 id is shown as the 32 hex digits stored in the file (`gh2_id`). It is not claimed to be a GUID, and `.ghz` plug-ins never pair with `.ghx`/`.gh` libraries. `ghx-deps-diff a.ghz b.ghz` compares plug-ins by GH2 id and reports added, removed and changed versions (`plugin ...: 1.2.3.4 -> 1.3.0.0`, `absent -> ...`); comparing a `.ghz` with a `.ghx`/`.gh` works but says once that their plug-ins are never paired.
+- **JSON:** `.ghz` file entries add `format: "ghz"`, `ghz` (`archive_version`, `requirements_entry`, `requirements_count`, `document_parsed: false`) and `container` (the zip facts, `requirements_parsed: true`); their libraries add `gh2_id`, `core`, `object_types` (null when the file lists none) and, when present, `unknown_fields`. A report that contains a `.ghz` has `"schema_version": "1.2"`. Reports without `.ghz` files are unchanged.
+- **Not read (exit 2):** a `.ghz` with no `Requirements.root` at the top of the archive (saved before Grasshopper 2 recorded requirements, or not a Grasshopper 2 file); if it has a `Plugins.txt`, its first 50 lines appear in the JSON error entry (`ghz.plugins_txt`, format unverified, for information only). Also not read: an entry that is encrypted, over 1 MiB, compressed more than 1,000:1, or whose contents don't match the layout exactly (unknown value types, more than 64 values or child nodes per node, 10,000 plug-ins, 100,000 ids, strings over 4,096 bytes, nesting over 8 levels, truncated data, trailing bytes, or a plug-in count that doesn't match). The message names the byte offset. A partial list is never reported.
+- The format was worked out from public sample files and Grasshopper 2's public SDK documentation; no Grasshopper or Rhino code was used. A later Grasshopper 2 build may change it; ghx-deps then reports the file as not read rather than guessing.
+
 ## What it reads, and what it can't see
 
 - **Libraries** come from the definition's own `GHALibraries` list, which Grasshopper writes when it saves. If an older Grasshopper didn't record a library, `ghx-deps` can't report it.
@@ -222,7 +254,6 @@ The Markdown report has one table per file (Kind, Name as name / nickname, Clust
 - **Script components** (C#, VB, Python) are flagged by name in the `ghx-deps` report, and libraries their code imports are not detected. `ghx-scripts` finds script components by type instead, renamed ones included, and lists the packages their code asks Rhino to install; see [List scripts and package references before opening](#list-scripts-and-package-references-before-opening-ghx-scripts).
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
 - **Binary `.gh` files** are read with a best-effort reader; see the next section.
-- **Grasshopper 2 `.ghz` files are recognised but not parsed.** A `.ghz` is a zip archive; Grasshopper 2 keeps its plug-in requirements in an entry named `Requirements.root`, whose binary format is not documented. ghx-deps lists the archive's entries from the zip directory (nothing is extracted), says whether `Requirements.root` is present, and reports the file as not read (exit 2), so a folder gate can't pass while a `.ghz` goes unchecked. In JSON the error entry also has a `container` object (`format`, `entry_count`, `entries` (first 100), `entries_truncated`, `requirements_entry`, `requirements_parsed: false`). A zip renamed to `.ghx` is reported the same way instead of as invalid XML.
 - XML is parsed with Python's `xml.etree.ElementTree`, which does not fetch external entities. Still, only run it on files you would open in Grasshopper anyway.
 - Each `.ghx` is read into memory whole. Peak memory is roughly ten times the file size (about 0.7–0.8 GB for a 77 MB definition in our tests). There is no size limit for `.ghx`. A `.gh` is also read whole, within the limits below.
 

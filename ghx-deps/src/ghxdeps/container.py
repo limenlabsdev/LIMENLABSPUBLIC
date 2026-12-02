@@ -5,10 +5,10 @@ best-effort reader (``ghio_binary``), the binary form (``.gh``). Another
 container turns up next to them:
 
 * ``.ghz`` (Grasshopper 2): a zip archive. Its plug-in requirements are stored
-  in an entry named ``Requirements.root``, which uses an undocumented binary
-  format. ghx-deps lists the zip entries (from the zip's central directory;
-  nothing is extracted or decompressed) and reports plainly that the
-  requirements were not parsed.
+  in an entry named ``Requirements.root``. This module lists the zip entries
+  (from the zip's central directory; nothing is extracted or decompressed).
+  ``ghx-deps`` and ``ghx-deps-diff`` then read the requirements with
+  ``ghxdeps.ghz``; the other commands report plainly that they were not parsed.
 
 The central directory is walked one record at a time rather than loaded
 whole (``zipfile.ZipFile`` reads all of it and builds an object per entry).

@@ -24,7 +24,7 @@ import re
 from functools import lru_cache
 from importlib import resources
 
-from .manifest import NULL_ID, Library, assembly_name, has_id
+from .manifest import NULL_ID, Library, assembly_name, has_id, is_ghz
 
 __all__ = ["NULL_ID", "NOTE", "assembly_name", "classify", "is_bundled", "load_bundled", "resolve",
            "result_record"]
@@ -122,7 +122,7 @@ def resolve(lib: Library, client: YakClient, target: int = 9, prerelease: bool =
     def record(**kw):
         return result_record(lib, assemblies=asm, **kw)
 
-    if is_bundled(lib) or any(is_bundled(Library("", "", "", a, "", "")) for a in asm):
+    if not is_ghz(lib) and (is_bundled(lib) or any(is_bundled(Library("", "", "", a, "", "")) for a in asm)):
         return record(status="bundled")
     try:
         match, packages, versions = None, [], None

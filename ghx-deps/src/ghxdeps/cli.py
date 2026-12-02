@@ -17,7 +17,7 @@ from typing import Sequence
 from . import TOOL_NAME, __version__
 from .ghio_binary import READER
 from .manifest import (NULL_ID, GhxError, Library, Manifest, assembly_name, discover, display_name, identity,
-                       match_keys, read_manifest)
+                       is_ghz, match_keys, read_manifest)
 from .readiness import NOTE, is_bundled, resolve, result_record
 from .yak import DEFAULT_SOURCE, YakClient, urllib_opener
 
@@ -37,9 +37,9 @@ published builds, not tested compatibility.
 exit codes:
   0  all files read; no --fail-on condition hit (an allowlist implies --fail-on not-allowed)
   1  all files read; a --fail-on condition hit (e.g. a library not on the allowlist)
-  2  a file could not be read (e.g. a damaged .gh, a Grasshopper 2 .ghz), bad
-     arguments, or a Yak lookup failed for a library that a --fail-on condition
-     depends on
+  2  a file could not be read (e.g. a damaged .gh, a Grasshopper 2 .ghz without a
+     readable Requirements.root), bad arguments, or a Yak lookup failed for a
+     library that a --fail-on condition depends on
 
 binary .gh files are read with a best-effort reader; if one cannot be read
 completely it is reported as not read (exit 2), never as a partial result.
@@ -47,6 +47,12 @@ Clusters (in .gh and .ghx) are opened too, and the plug-ins they use are merged
 into the report; a cluster that cannot be opened makes the file not read (exit 2),
 because a gate must not pass on a definition that was only partly checked.
 --no-clusters restores the top-level-only reading.
+
+Grasshopper 2 .ghz files: the plug-in requirements Grasshopper 2 stores in
+Requirements.root are read (components, scripts and file paths are not).
+Plug-ins shipped with Grasshopper ("core") are never reported as missing or
+not allowed; --yak looks up the others by display name; --installed is not
+applied to .ghz plug-ins.
 """
 FAIL_ON_RE = re.compile(r"^(not-allowed|missing|not-found|no-rh(\d+)-build)$")
 
@@ -188,9 +194,27 @@ def _readiness(results, args, installed: set[str] | None = None) -> dict:
         client = YakClient(source=args.yak_source or DEFAULT_SOURCE, cache_dir=args.yak_cache,
                            max_age_hours=args.yak_max_age, offline=args.yak_offline, opener=_make_opener())
     libs = []
+    installed_note = ("--installed is not applied to Grasshopper 2 .ghz plug-ins (their ids cannot be matched "
+                      "against an installed list)")
     order = sorted(seen.items(), key=lambda kv: (display_name(kv[1][0]).lower(), kv[1][0].id.lower(), kv[0]))
     for _, (lib, used_by, asms) in order:
         asms = sorted(asms - {""})
+        if is_ghz(lib):
+            if lib.core:
+                rec = result_record(lib, assemblies=asms, status="core")   # shipped with Grasshopper: no request
+            elif client is not None:
+                rec = resolve(lib, client, target=args.target_rhino, prerelease=args.yak_prerelease,
+                              platform=args.platform, assemblies=asms)
+                if rec["match"] == "name":
+                    rec["yak_match"] = "name"   # display name, not a Yak package name
+            else:
+                rec = result_record(lib, assemblies=asms)
+            rec.update({"gh2_id": lib.gh2_id, "core": lib.core, "installed": None})
+            if installed is not None:
+                rec["installed_note"] = installed_note
+            rec["used_by"] = sorted(set(used_by))
+            libs.append(rec)
+            continue
         if client is not None:
             rec = resolve(lib, client, target=args.target_rhino, prerelease=args.yak_prerelease,
                           platform=args.platform, assemblies=asms)
@@ -267,7 +291,7 @@ def _exit_for(results, allow, rd, fail_on) -> int:
     libs = rd["libraries"]
     if "missing" in fail_on and any(r["installed"] is False for r in libs):
         hit = True
-    target_ok = {f"rh{rd['target_rhino']}_build", "bundled"}
+    target_ok = {f"rh{rd['target_rhino']}_build", "bundled", "core"}
     for cond, bad in (("no-build", lambda r: r["status"] not in target_ok),
                       ("not-found", lambda r: r["status"] == "not_found")):
         if cond not in fail_on:
@@ -282,7 +306,7 @@ def _exit_for(results, allow, rd, fail_on) -> int:
 def _not_allowed(m: Manifest, allow: set[str] | None):
     if allow is None:
         return []
-    return [lib for lib in m.libraries if not match_keys(lib) & allow]
+    return [lib for lib in m.libraries if lib.core is not True and not match_keys(lib) & allow]
 
 
 def _md(results, errors, allow, rd=None) -> str:
@@ -302,6 +326,9 @@ def _md(results, errors, allow, rd=None) -> str:
     if rd is not None:
         L += _readiness_md(rd)
     for m in results:
+        if m.source_format == "ghz":
+            L += _ghz_md(m, allow, rd)
+            continue
         binary = " (binary .gh, best-effort reader)" if m.source_format == "gh" else ""
         L += [f"## {m.path}{binary}", "",
               f"Saved with Grasshopper {m.grasshopper_version or 'unknown'}. "
@@ -347,39 +374,76 @@ def _md(results, errors, allow, rd=None) -> str:
     return "\n".join(L)
 
 
+def _ghz_md(m: Manifest, allow, rd) -> list[str]:
+    def row(lib):
+        objs = DASH if lib.object_types is None else str(lib.object_types)
+        return f"| {lib.name or '(no name)'} | {lib.version or DASH} | {'yes' if lib.core else 'no'} | {objs} | {lib.gh2_id} |"
+    third = [lib for lib in m.libraries if not lib.core]
+    core = [lib for lib in m.libraries if lib.core]
+    head = ["| Plug-in | Version | Core | Object types | GH2 id |", "|---|---|---|---|---|"]
+    L = [f"## {m.path} (Grasshopper 2 .ghz, Requirements.root)", "",
+         f"{len(m.libraries)} plug-in requirement(s) recorded: {len(third)} third-party, {len(core)} shipped with "
+         "Grasshopper. Only the requirements entry is read; Document.root is not read, so components, scripts, "
+         "clusters and file paths are not listed.", ""]
+    if third:
+        L += ["Third-party plug-ins:", ""] + head + [row(x) for x in third] + [""]
+    elif m.libraries:
+        L += ["No third-party plug-ins recorded.", ""]
+    else:
+        L += ["No plug-in requirements recorded.", ""]
+    if core:
+        L += ["Shipped with Grasshopper (never reported as missing):", ""] + head + [row(x) for x in core] + [""]
+    if rd is not None:
+        L += _readiness_line(m, rd)
+    bad = _not_allowed(m, allow)
+    if bad:
+        L += ["Not on the allowlist: " + ", ".join(sorted(display_name(b) for b in bad)) + ".", ""]
+    return L
+
+
+def _file_json(m: Manifest, allow) -> dict:
+    d = {
+        "path": m.path, "grasshopper_version": m.grasshopper_version, "archive_version": m.archive_version,
+        "libraries": [lib.to_dict() for lib in m.libraries],
+        "not_allowed": sorted(display_name(b) for b in _not_allowed(m, allow)),
+        "object_count": m.object_count,
+        "components": [{"name": n, "guid": g, "count": c}
+                       for (n, g), c in sorted(m.components.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "script_components": dict(sorted(m.script_components.items())),
+        "clusters": m.clusters,
+        "file_references": m.file_references,
+        "cluster_scan": {
+            "enabled": m.cluster_scan.enabled,
+            "documents": m.cluster_scan.documents,
+            "max_depth": m.cluster_scan.max_depth,
+            "object_count": sum(m.cluster_scan.components.values()),
+            "components": [{"name": n, "guid": g, "count": c} for (n, g), c in
+                           sorted(m.cluster_scan.components.items(), key=lambda kv: (-kv[1], kv[0]))],
+            "cluster_only_components": [{"name": n, "guid": g} for n, g in m.cluster_scan.only_components],
+            "script_components": dict(sorted(m.cluster_scan.script_components.items())),
+            "libraries": m.cluster_scan.libraries,
+            "cluster_only_libraries": m.cluster_scan.only_libraries,
+            "cluster_only_file_references": m.cluster_scan.file_references,
+        },
+        "source_format": m.source_format,
+        "warnings": list(m.warnings),
+        **({"reader": dict(READER)} if m.source_format == "gh" else {}),
+    }
+    if m.source_format == "ghz":   # additive keys, .ghz files only
+        d.update({"format": "ghz", "ghz": dict(m.ghz or {}), "container": dict(m.container or {})})
+    return d
+
+
 def _json(results, errors, allow, rd=None) -> str:
     doc = {"tool": TOOL_NAME, "tool_version": __version__}
-    if rd is not None:
+    if any(m.source_format == "ghz" for m in results):
+        doc["schema_version"] = "1.2"   # .ghz keys added; files without .ghz keep the 1.1 / no-version rule
+    elif rd is not None:
         doc["schema_version"] = "1.1"
+    if rd is not None:
         doc["readiness"] = rd
     doc.update({
-        "files": [{
-            "path": m.path, "grasshopper_version": m.grasshopper_version, "archive_version": m.archive_version,
-            "libraries": [lib.to_dict() for lib in m.libraries],
-            "not_allowed": sorted(display_name(b) for b in _not_allowed(m, allow)),
-            "object_count": m.object_count,
-            "components": [{"name": n, "guid": g, "count": c}
-                           for (n, g), c in sorted(m.components.items(), key=lambda kv: (-kv[1], kv[0]))],
-            "script_components": dict(sorted(m.script_components.items())),
-            "clusters": m.clusters,
-            "file_references": m.file_references,
-            "cluster_scan": {
-                "enabled": m.cluster_scan.enabled,
-                "documents": m.cluster_scan.documents,
-                "max_depth": m.cluster_scan.max_depth,
-                "object_count": sum(m.cluster_scan.components.values()),
-                "components": [{"name": n, "guid": g, "count": c} for (n, g), c in
-                               sorted(m.cluster_scan.components.items(), key=lambda kv: (-kv[1], kv[0]))],
-                "cluster_only_components": [{"name": n, "guid": g} for n, g in m.cluster_scan.only_components],
-                "script_components": dict(sorted(m.cluster_scan.script_components.items())),
-                "libraries": m.cluster_scan.libraries,
-                "cluster_only_libraries": m.cluster_scan.only_libraries,
-                "cluster_only_file_references": m.cluster_scan.file_references,
-            },
-            "source_format": m.source_format,
-            "warnings": list(m.warnings),
-            **({"reader": dict(READER)} if m.source_format == "gh" else {}),
-        } for m in results],
+        "files": [_file_json(m, allow) for m in results],
         "errors": [{"path": p, "message": msg, **(detail or {})} for p, msg, detail in errors],
     })
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"

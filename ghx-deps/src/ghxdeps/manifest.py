@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import zipfile
 from pathlib import Path
 
+from . import ghz
 from .container import describe_zip, ghz_message, is_zip
 from .ghio_binary import GhBinaryError, Limits, detect_format, open_xml_clusters, read_gh_tree
 
@@ -54,17 +55,31 @@ class Library:
     author: str
     id: str
     cluster_only: bool = False   # recorded only inside a cluster, not in the top-level GHALibraries
+    # Grasshopper 2 .ghz rows only (``core`` is None for every .ghx/.gh row):
+    gh2_id: str = ""                 # raw 16-byte id as 32 lower-case hex digits (not a GUID claim)
+    core: bool | None = None         # True: shipped with Grasshopper
+    object_types: int | None = None  # number of object type ids the plug-in contributed
+    unknown_fields: tuple = ()       # (name, value) leaves this version does not interpret
 
     def to_dict(self) -> dict:
         d = {"name": self.name, "version": self.version, "assembly_version": self.assembly_version,
              "assembly_full_name": self.assembly_full_name, "author": self.author, "id": self.id}
         if self.cluster_only:   # additive key, present only when true
             d["cluster_only"] = True
+        if is_ghz(self):        # additive keys, .ghz rows only
+            d.update({"gh2_id": self.gh2_id, "core": self.core, "object_types": self.object_types})
+            if self.unknown_fields:
+                d["unknown_fields"] = {k: list(v) if isinstance(v, tuple) else v for k, v in self.unknown_fields}
         return d
 
     @property
     def display_version(self) -> str:
         return self.version or self.assembly_version or ""
+
+
+def is_ghz(lib: Library) -> bool:
+    """True for a plug-in row read from a Grasshopper 2 .ghz (different id space from .ghx/.gh)."""
+    return lib.core is not None
 
 
 def assembly_name(lib: Library) -> str:
@@ -83,7 +98,10 @@ def has_id(lib: Library) -> bool:
 
 
 def identity(lib: Library) -> tuple[str, str, str]:
-    """De-duplication key: ('id', id, Name) when the library has an Id, else ('asm', Name, assembly)."""
+    """De-duplication key: ('gh2', gh2_id, '') for a .ghz row; ('id', id, Name) when the library has
+    an Id; else ('asm', Name, assembly)."""
+    if is_ghz(lib):
+        return ("gh2", lib.gh2_id, "")
     if has_id(lib):
         return ("id", lib.id.lower(), lib.name)
     return ("asm", lib.name, assembly_name(lib).lower())
@@ -131,9 +149,11 @@ class Manifest:
     script_components: Counter = field(default_factory=Counter)
     clusters: int = 0
     file_references: list[str] = field(default_factory=list)
-    source_format: str = "ghx"   # "ghx" (XML) or "gh" (binary, best-effort reader)
+    source_format: str = "ghx"   # "ghx" (XML), "gh" (binary, best-effort reader) or "ghz" (Grasshopper 2)
     warnings: list[str] = field(default_factory=list)
     cluster_scan: ClusterScan = field(default_factory=lambda: ClusterScan())
+    ghz: dict | None = None        # .ghz only: archive_version, requirements_entry, requirements_count, document_parsed
+    container: dict | None = None  # .ghz only: the zip facts from describe_zip
 
     @property
     def object_count(self) -> int:
@@ -262,10 +282,9 @@ def _load_binary(p: Path, clusters: bool = False, limits: Limits | None = None):
     return root, definition, "gh", warnings
 
 
-def _reject_container(p: Path) -> None:
-    """Always raises GhxError: a .ghz / zip is recognised and described, never parsed."""
+def _describe_container(p: Path) -> dict:
     try:
-        info = describe_zip(p)
+        return describe_zip(p)
     except FileNotFoundError:
         raise GhxError(f"'{p}' does not exist. Check the path.") from None
     except IsADirectoryError:
@@ -274,7 +293,57 @@ def _reject_container(p: Path) -> None:
         raise GhxError(
             f"'{p}' is named .ghz but is not a readable zip archive ({exc}). It may be truncated. "
             "ghx-deps reads Grasshopper 1 .ghx only.") from None
+
+
+def _reject_container(p: Path) -> None:
+    """Always raises GhxError: commands other than ghx-deps describe a .ghz / zip, never parse it."""
+    info = _describe_container(p)
     raise GhxError(ghz_message(p, info), detail={"container": info})
+
+
+def _ghz_what(p: Path) -> str:
+    return ("a Grasshopper 2 .ghz (zip archive)" if p.suffix.lower() == ".ghz"
+            else "a zip archive, not XML (it may be a renamed Grasshopper 2 .ghz)")
+
+
+def read_ghz(p: Path) -> Manifest:
+    """Plug-in requirements of a Grasshopper 2 .ghz (Requirements.root only). Raises GhxError."""
+    info = _describe_container(p)
+    if info.get("entry_count_capped"):
+        raise GhxError(ghz_message(p, info), detail={"container": info})
+    n = info["entry_count"]
+    count = f"{n} entr{'y' if n == 1 else 'ies'}"
+    try:
+        req = ghz.read_requirements(p)
+    except ghz.NoRequirements as exc:
+        detail = {"container": info}
+        if exc.plugins_txt is not None:
+            detail["ghz"] = {"plugins_txt": exc.plugins_txt}
+        raise GhxError(
+            f"'{p}' is {_ghz_what(p)} with {count} and no Requirements.root entry at the archive root: "
+            "a Grasshopper 2 .ghz without a Requirements.root entry (saved before Grasshopper 2 recorded "
+            "requirements, or not a Grasshopper 2 file); its plug-ins cannot be listed without opening it."
+            + (" Its Plugins.txt entry is listed in the JSON report (unverified format, for information only)."
+               if exc.plugins_txt is not None else ""), detail=detail) from None
+    except ghz.GhzError as exc:
+        raise GhxError(
+            f"'{p}' is {_ghz_what(p)} whose Requirements.root could not be read: {exc}. The file may be "
+            "damaged or saved by a newer Grasshopper 2 than this ghx-deps understands. ghx-deps did not "
+            "parse the requirements: no plug-in dependencies were read from this file.",
+            detail={"container": info}) from None
+    except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, NotImplementedError, ValueError) as exc:
+        raise GhxError(f"'{p}' is {_ghz_what(p)} that could not be read ({exc}). ghx-deps did not parse the "
+                       "requirements: no plug-in dependencies were read from this file.",
+                       detail={"container": info}) from None
+    m = Manifest(path=str(p), source_format="ghz")
+    m.libraries = [Library(name=x.name, version=x.version, assembly_version="", assembly_full_name="", author="",
+                           id="", gh2_id=x.gh2_id, core=x.core, object_types=x.object_types,
+                           unknown_fields=x.unknown_fields) for x in req.plugins]
+    m.libraries.sort(key=lambda x: (bool(x.core), x.name.lower(), x.gh2_id))
+    m.ghz = {"archive_version": req.archive_version, "requirements_entry": req.entry,
+             "requirements_count": len(req.plugins), "document_parsed": False}
+    m.container = {**info, "requirements_entry": req.entry, "requirements_parsed": True}
+    return m
 
 
 def _libraries(chunk) -> list[Library]:
@@ -346,6 +415,9 @@ def read_manifest(path: str | Path, *, clusters: bool = True, limits: Limits | N
     libraries and file paths found only inside clusters are merged into ``libraries`` (flagged
     ``cluster_only``) and ``file_references``; ``cluster_scan`` summarises the rest. A cluster
     that cannot be read raises GhxError. ``clusters=False`` reads the top level only."""
+    p = Path(path)
+    if p.suffix.lower() == ".ghz" or is_zip(p):
+        return read_ghz(p)
     root, definition, source_format, warnings = load_definition(path, allow_gh=True, clusters=clusters, limits=limits)
     m = Manifest(path=str(path), source_format=source_format, warnings=warnings)
     m.archive_version = _version(_items(root).get("ArchiveVersion"))
