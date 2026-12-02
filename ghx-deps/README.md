@@ -2,7 +2,7 @@
 
 > **v0.2.0, alpha.** Part of [LIMEN Labs Public](https://github.com/limenlabsdev/LIMENLABSPUBLIC). The test suite uses synthetic files. On Windows, the dependency comparison was also checked against the original and fixed [Simple Tent definitions](https://github.com/jhorikawa/GrasshopperHowtos/tree/162e1ce72a5587dc797ae9cc8a721eae6401fab2/0096%20Simple%20Tent), [Speckle sample](https://github.com/specklesystems/GrasshopperAsyncComponent/blob/6a379d9d4f3e13f99347d9af994f63a4295cc4cf/SampleGhFile.ghx), and [McNeel component-data definition](https://github.com/mcneel/rhino.inside-revit/blob/d61a17e79608be620d7d1f5b41059ffe058eafd7/docs/update_components_data.ghx).
 
-`ghx-deps` reads Grasshopper definitions without Rhino and lists what each one needs: the plug-in libraries recorded in the file (name, version, author, Id), the components it uses (by name and type GUID), any script components, clusters, and absolute file paths baked into the definition. It reads the XML form (`.ghx`) and, with a best-effort reader, the binary form (`.gh`); see [Binary `.gh` files](#binary-gh-files-best-effort). Point it at one file or a whole project folder. It prints Markdown or JSON. With an **allowlist** it becomes a CI gate that fails when a definition needs a plug-in your office hasn't approved.
+`ghx-deps` reads Grasshopper definitions without Rhino and lists what each one needs: the plug-in libraries recorded in the file (name, version, author, Id), the components it uses (by name and type GUID), any script components, clusters, and absolute file paths baked into the definition. It reads the XML form (`.ghx`) and, with a best-effort reader, the binary form (`.gh`); see [Binary `.gh` files](#binary-gh-files-best-effort). From Grasshopper 2 `.ghz` files (Rhino 9) it lists only the plug-in requirements the file records; see [Grasshopper 2 `.ghz` files](#grasshopper-2-ghz-files-plug-in-requirements). Point it at one file or a whole project folder. It prints Markdown or JSON. With an **allowlist** it becomes a CI gate that fails when a definition needs a plug-in your office hasn't approved.
 
 It uses the Python standard library only. Grasshopper, Rhino, and GH_IO.dll are not needed or loaded, and files are never modified. ghx-deps is not affiliated with or endorsed by Robert McNeel & Associates; Rhino, Rhinoceros and Grasshopper are their trademarks.
 
@@ -18,6 +18,7 @@ python -m pip install -e "./ghx-deps[test]" && python -m pytest ghx-deps/tests
 ```text
 ghx-deps facade.ghx
 ghx-deps facade.gh
+ghx-deps project.ghz
 ghx-deps definitions/ --format json --output deps.json
 ghx-deps definitions/ --allowlist office-plugins.txt
 ghx-deps facade.ghx --allow MeshKit --allow bbbbbbbb-0000-4000-8000-000000000002
@@ -65,6 +66,7 @@ Statuses are shown for the default target, Rhino 9. With `--target-rhino N` they
 | `ambiguous` | Several packages declare this Id; all are listed and none is picked |
 | `not_found` | No package found by Id or exact name |
 | `bundled` | Ships with Rhino (Grasshopper, GhPython, RhinoCodePluginGH, Kangaroo2 Components); not looked up |
+| `core` | A Grasshopper 2 `.ghz` plug-in that the file marks as shipped with Grasshopper; not looked up, and it never fails `no-rh9-build` |
 | `lookup_failed` | The server could not be reached or gave an unexpected answer after 3 tries |
 
 `--target-rhino 8` reports on another major. `--platform win|mac` says whether that platform has a build.
@@ -73,7 +75,7 @@ Statuses are shown for the default target, Rhino 9. With `--target-rhino N` they
 
 **Exit codes stay as above.** New failures are opt-in with `--fail-on` (repeatable): `not-allowed` (implied by an allowlist), `missing` (needs `--installed`), `not-found` and `no-rh9-build` (need `--yak`; `no-rh9-build` fails for any library whose status is not `rh9_build` or `bundled`). A condition hit exits 1. If a lookup fails for a condition you asked for, the exit code is 2: the check could not be completed, so it does not pass. Without `--fail-on`, `--yak` only reports and failures show in the report. A condition whose option is missing (`--fail-on missing` without `--installed`), or a `no-rhN-build` that doesn't match `--target-rhino`, exits 2 before any file is read.
 
-JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, source, time, note, and one record per library with `status`, `match`, `packages`, `target_build`, `installed`, `used_by`, `error`) only when `--yak` or `--installed` is given. Without them the output is unchanged.
+JSON output gains `"schema_version": "1.1"` and a `readiness` object (target, source, time, note, and one record per library with `status`, `match`, `packages`, `target_build`, `installed`, `used_by`, `error`) only when `--yak` or `--installed` is given. Without them the output is unchanged. Records for Grasshopper 2 `.ghz` plug-ins also have `gh2_id`, `core` and `installed` (always `null`), `installed_note` when `--installed` is given, and `"yak_match": "name"` when `--yak` found a package by the plug-in's display name. Third-party `.ghz` plug-ins have `status` `null` when `--yak` is not given.
 
 The Yak HTTP interface is not formally documented. Every answer is checked for the expected shape, and anything else is reported as `lookup_failed`. Answers over 8 MiB are refused, redirects are followed only within the same server, and only well-formed answers are cached. Each request times out after 15 seconds and is tried up to 3 times; ghx-deps sends at most 4 requests per second and asks for each URL once per run. Requests carry a `ghx-deps/<version>` User-Agent with this repository's URL. `--yak-source URL` points at another server; it must be `https://` (plain `http://` is accepted for local mirrors and tests only).
 
@@ -121,6 +123,18 @@ Each changed record shows its count before and after. A plug-in version change p
 JSON output is an array of changes, empty when the inventories match. A successful comparison exits 0. With `--check`, changes exit 1. Unreadable or invalid input exits 2 and writes a diagnostic to stderr.
 
 Either side can be a `.ghx` or a binary `.gh` (see [Binary `.gh` files](#binary-gh-files-best-effort)), so you can compare a `.gh` against a `.ghx` of the same definition. Cluster contents are compared too: a changed component inside a cluster shows up as kind `cluster_component`. `ghx-deps-diff` has no `--no-clusters` option, so a revision with a cluster that cannot be opened can't be compared (exit 2). To compare the top level of such files, run `ghx-deps --no-clusters --format json` on each revision and compare the two reports.
+
+Two Grasshopper 2 `.ghz` files are compared by the plug-in requirements they record (see [Grasshopper 2 `.ghz` files](#grasshopper-2-ghz-files-plug-in-requirements)). Example, with two synthetic files written by the test helper `tests/ghz_writer.py` (`sample()`): a third-party plug-in was updated and another one added; the core plug-ins did not change, so they are not listed:
+
+```console
+$ ghx-deps-diff before.ghz after.ghz
+plugin gh2_id="00000000f40100000000000000000000" name="Example Plugin" core=false: 1.2.3.4 -> 1.3.0.0
+plugin gh2_id="00000000f50100000000000000000000" name="Other Tool" core=false: absent -> 2.0.0.0
+$ ghx-deps-diff before.ghz after.ghz --check > /dev/null; echo $?
+1
+```
+
+With `--json`, each change is `{"kind": "plugin", "gh2_id", "name", "core", "before", "after"}`, where `before` or `after` is `null` when the plug-in is absent on that side.
 
 ### Inspect canvas groups
 
@@ -217,7 +231,7 @@ The Markdown report has one table per file (Kind, Name as name / nickname, Clust
 
 ## Grasshopper 2 `.ghz` files (plug-in requirements)
 
-Grasshopper 2 (Rhino 9) saves `.ghz` files, which are zip archives. When it saves, it records the plug-ins the document relied on in an entry named `Requirements.root`. `ghx-deps` and `ghx-deps-diff` read that entry, without Rhino, and report each plug-in with its name, the version it was saved with, whether it ships with Grasshopper ("core") and how many object types it contributed. Only `Requirements.root` (and the first byte of the `version` entry) is read; the document itself (`Document.root`) is not, so components, scripts, clusters and file paths are not listed for `.ghz` files.
+Grasshopper 2 (Rhino 9) saves `.ghz` files, which are zip archives. When it saves, it records the plug-ins the document relied on in an entry named `Requirements.root`. `ghx-deps` and `ghx-deps-diff` read that entry, without Rhino, and report each plug-in with its name, the version it was saved with, whether it ships with Grasshopper ("core") and how many object types it contributed. Only `Requirements.root` and the small `version` entry (at most 4 KiB; its first byte is reported as `archive_version`) are decompressed, in memory; when `Requirements.root` is missing, `Plugins.txt` is read instead for the error report. The document itself (`Document.root`) is not, so components, scripts, clusters and file paths are not listed for `.ghz` files.
 
 Example (a public Rhino 9 forum attachment, renamed; the file is not included in this repository):
 
@@ -243,9 +257,10 @@ Shipped with Grasshopper (never reported as missing):
 - **`--yak`** looks up third-party `.ghz` plug-ins by their display name (one request each; none for core plug-ins). Grasshopper 2 says the display name is not a Yak package name, although they are often similar, so the readiness record says `"yak_match": "name"`.
 - **`--installed`** is not applied to `.ghz` plug-ins: their `installed` is `null` with an `installed_note`, and `--fail-on missing` does not fail on them.
 - **Ids:** the GH2 id is shown as the 32 hex digits stored in the file (`gh2_id`). It is not claimed to be a GUID, and `.ghz` plug-ins never pair with `.ghx`/`.gh` libraries. `ghx-deps-diff a.ghz b.ghz` compares plug-ins by GH2 id and reports added, removed and changed versions (`plugin ...: 1.2.3.4 -> 1.3.0.0`, `absent -> ...`); comparing a `.ghz` with a `.ghx`/`.gh` works but says once that their plug-ins are never paired.
-- **JSON:** `.ghz` file entries add `format: "ghz"`, `ghz` (`archive_version`, `requirements_entry`, `requirements_count`, `document_parsed: false`) and `container` (the zip facts, `requirements_parsed: true`); their libraries add `gh2_id`, `core`, `object_types` (null when the file lists none) and, when present, `unknown_fields`. A report that contains a `.ghz` has `"schema_version": "1.2"`. Reports without `.ghz` files are unchanged.
+- **JSON:** `.ghz` file entries add `format: "ghz"`, `ghz` (`archive_version`, `requirements_entry`, `requirements_count`, `document_parsed: false`) and `container` (the zip facts, `requirements_parsed: true`); their libraries add `gh2_id`, `core`, `object_types` (null when the file lists none) and, when present, `unknown_fields`. A report that contains a `.ghz` has `"schema_version": "1.2"`. Reports without `.ghz` files are unchanged. A `.ghz` entry's `source_format` is `"ghz"`. Because the document is not read, its Grasshopper 1 keys are `null` (`grasshopper_version`, `archive_version`) or empty (`object_count` 0, `components`, `script_components`, `clusters` 0, `file_references`, and `cluster_scan` with `enabled: false`): for a `.ghz` that means "not read", not "none". Readiness records for `.ghz` plug-ins are described under [Rhino 9 readiness](#rhino-9-readiness-and-pre-open-check-optional).
 - **Not read (exit 2):** a `.ghz` with no `Requirements.root` at the top of the archive (saved before Grasshopper 2 recorded requirements, or not a Grasshopper 2 file); if it has a `Plugins.txt`, its first 50 lines appear in the JSON error entry (`ghz.plugins_txt`, format unverified, for information only). Also not read: an entry that is encrypted, over 1 MiB, compressed more than 1,000:1, or whose contents don't match the layout exactly (unknown value types, more than 64 values or child nodes per node, 10,000 plug-ins, 100,000 ids, strings over 4,096 bytes, nesting over 8 levels, truncated data, trailing bytes, or a plug-in count that doesn't match). The message names the byte offset. A partial list is never reported.
 - The format was worked out from public sample files and Grasshopper 2's public SDK documentation; no Grasshopper or Rhino code was used. A later Grasshopper 2 build may change it; ghx-deps then reports the file as not read rather than guessing.
+- **Not checked in Rhino 9.** ghx-deps was not run next to Rhino 9 or Grasshopper 2. Whether Grasshopper 2 opens a file without asking for the plug-ins listed here was not tested, and files saved by Rhino 9 builds outside the range above have not been read. The tests use synthetic archives written by `tests/ghz_writer.py`.
 
 ## What it reads, and what it can't see
 
@@ -254,11 +269,11 @@ Shipped with Grasshopper (never reported as missing):
 - **Script components** (C#, VB, Python) are flagged by name in the `ghx-deps` report, and libraries their code imports are not detected. `ghx-scripts` finds script components by type instead, renamed ones included, and lists the packages their code asks Rhino to install; see [List scripts and package references before opening](#list-scripts-and-package-references-before-opening-ghx-scripts).
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
 - **Binary `.gh` files** are read with a best-effort reader; see the next section.
-- **Text from the file is untrusted.** In Markdown and text output, names, versions, paths and messages from the definition have control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`, and table cells escape `|`, `\` and the backtick. JSON keeps the exact values, so escape them yourself before putting them into HTML, Markdown or a terminal.
+- **Text from the file is untrusted.** In Markdown and text output, names, versions, paths and messages from the definition have control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`, and table cells escape `|`, `\` and the backtick. JSON keeps the exact values, so escape them yourself before putting them into HTML, Markdown or a terminal. `ghx-groups` and `ghx-sliders` text output is not cleaned yet; see [Known issues](#known-issues).
 - XML is parsed with Python's `xml.etree.ElementTree`, which does not fetch external entities. Still, only run it on files you would open in Grasshopper anyway.
 - Each `.ghx` is read into memory whole. Peak memory is roughly ten times the file size (about 0.7–0.8 GB for a 77 MB definition in our tests). There is no size limit for `.ghx`. A `.gh` is also read whole, within the limits below.
 
-Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`) and binary `.gh` versions of them (written at test time by `tests/ghbin_writer.py`) on Linux, Python 3.10–3.14. `--yak` is tested with invented server answers and never uses the network in the default test run; the live Yak test is opt-in (`GHXDEPS_LIVE_YAK=1 python -m pytest ghx-deps/tests -m network`). Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
+Tested on synthetic `.ghx` fixtures (generated by `scripts/make_fixtures.py`), binary `.gh` versions of them (written at test time by `tests/ghbin_writer.py`) and synthetic Grasshopper 2 `.ghz` archives (written at test time by `tests/ghz_writer.py`) on Linux, Python 3.10–3.14. `--yak` is tested with invented server answers and never uses the network in the default test run; the live Yak test is opt-in (`GHXDEPS_LIVE_YAK=1 python -m pytest ghx-deps/tests -m network`). Also spot-checked by hand on two openly published `.ghx` files, which are not included in this repository.
 
 ## Binary `.gh` files (best-effort)
 
@@ -266,7 +281,7 @@ Grasshopper saves `.gh` by default. Its binary format is not documented, so ghx-
 
 - **All or nothing.** A `.gh` is read completely or not at all. If it is damaged, truncated, uses a value type the reader does not know, or goes over a limit, it is reported as not read with the reason (exit 2), never as a partial result. In that case, open it in Grasshopper, use File > Save As, choose `.ghx`, and run again.
 - **Format by content.** The first bytes decide, not the file name: a `.ghx` that is really binary is read as `.gh`, and a `.gh` that is really XML is read as `.ghx`, each with a warning.
-- **Reports.** In Markdown, the file heading says "(binary .gh, best-effort reader)" and warnings are listed under it. In JSON, every file entry has `source_format` (`"ghx"` or `"gh"`) and `warnings` (a list, usually empty); `.gh` entries also have `"reader": {"name": "ghio-binary", "version": 1, "best_effort": true}`. Existing keys are unchanged.
+- **Reports.** In Markdown, the file heading says "(binary .gh, best-effort reader)" and warnings are listed under it. In JSON, every file entry has `source_format` (`"ghx"` or `"gh"`; `"ghz"` for Grasshopper 2 files) and `warnings` (a list, usually empty); `.gh` entries also have `"reader": {"name": "ghio-binary", "version": 1, "best_effort": true}`. Existing keys are unchanged.
 - **Limits** (hostile files): 256 MiB on disk, 256 MiB after decompression (checked while decompressing), 64 levels of nesting, 1,000,000 items or sub-chunks per chunk and 1,000,000 in total (all clusters together; about 0.3–0.5 GB of memory per million in our measurements, depending on the Python version and the kind of item). Lengths and counts are checked against the bytes that are left. The limits can be changed from Python (`ghxdeps.ghio_binary.Limits`), not from the command line.
 - **Not interpreted:** byte arrays, bitmaps and internalised geometry (only their length is kept). The one exception is a cluster's stored definition, see [Clusters](#clusters).
 - **Which commands:** `ghx-deps`, `ghx-deps-diff` and `ghx-scripts` read `.gh`. `ghx-groups`, `ghx-notes`, `ghx-wires` and `ghx-sliders` still read `.ghx` only and exit 2 on `.gh`.
@@ -285,18 +300,19 @@ A cluster stores its inner definition as a byte array (`ClusterDocument`): in a 
 ## Known issues
 
 - **List files in UTF-16 without a byte-order mark** are not detected. They are read as UTF-8, so no entry matches: every library is reported as not allowed (or not installed), and the command exits 1 with no hint about the encoding. It fails closed, never passes by mistake. Save list files as UTF-8, or as UTF-16 with a byte-order mark (what Windows PowerShell 5.1 writes).
-- **Markdown tables are not escaped.** A library name or author that contains `|` adds columns to the Markdown report, so a crafted `.ghx` can shift or spoof table cells. Use `--format json` when the report is read by a script or the definitions come from someone you don't trust; JSON is not affected.
 - A file named `.ghx` that starts like a zip archive but is too damaged to read is described as "named .ghz". It is still reported as not read (exit 2).
 - **`--no-clusters` and renamed clusters.** The note "Cluster contents were not read (--no-clusters)" is only printed when the file has an object named "Cluster". If every cluster was renamed on the canvas, the top-level-only report says nothing about clusters. In JSON, `cluster_scan.enabled` is `false` either way, so treat any `--no-clusters` report as top level only.
 - **Plug-in versions inside clusters.** A library is listed once per plug-in. When a cluster records a different version of a plug-in that is already listed (at the top level or in an earlier cluster), the first version is kept and the other one appears nowhere in the report. For the same reason `ghx-deps-diff` can't see a version change that happens only inside a cluster.
 - **Same plug-in under another name inside a cluster.** If a cluster records a plug-in with the same Id as a top-level library but a different display name, it is listed a second time, marked as used only inside clusters. This fails closed: with `--installed` or an allowlist that names only one of the two, the second entry is reported as missing or not allowed. Adding the plug-in's Id to the list matches both.
-- **Backticks in file paths.** A file path that contains a backtick (`` ` ``) breaks the code formatting of that line in the Markdown report. JSON is not affected.
+- **`ghx-groups` and `ghx-sliders` text output is not cleaned.** Unlike `ghx-deps`, these two print group and slider nicknames (and slider values) as saved, so control characters, bidirectional-text overrides and line breaks stored in a `.ghx` reach the terminal and can fake an extra line. Use `--json` for definitions you don't trust; it escapes these characters.
+- **Three characters are not cleaned.** The cleaning of Markdown and text output keeps U+061C (Arabic letter mark) and U+2028 / U+2029 (line and paragraph separators). They do not add Markdown rows or table cells, but an editor or script that treats U+2028 / U+2029 as line breaks shows the name on two lines.
+- **`ghx-scripts` on Python 3.11:** a Rhino 8 Script component whose saved source text has more `=` padding than base64 needs (for example `QUJD====`) is read on Python 3.11 but reported as not read (exit 2) on Python 3.10, 3.12, 3.13 and 3.14. No file we have seen contains such text.
 
 **Fixed in 0.2.0:** an allowlist that starts with a UTF-8 byte-order mark no longer loses its first entry. In 0.1.0, the first name in such a file never matched, so it was reported as not allowed (exit 1). Windows PowerShell 5.1 (`Out-File -Encoding utf8`) and older Notepad versions write the mark. If you still use 0.1.0, put a `#` comment on the first line or save the file as UTF-8 without BOM.
 
 ## Report issues
 
-Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output (`--format json` output is the most useful). For a `--yak` problem, say whether you used `--yak-cache`, `--yak-offline` or `--yak-source`. For a `.gh` that is reported as not read, include the reason line from the report, and say whether the same definition saved as `.ghx` (File > Save As) reads. For `ghx-scripts`, include the `--format json` report (leave out `--show-code` unless you may share the code), the Rhino version that saved the file, and which component or reference was missed or misread. Attach a file only if you are allowed to share it. If `--extract` writes outside its directory or follows a link, report it privately as described in [SECURITY.md](../SECURITY.md).
+Open an issue at https://github.com/limenlabsdev/LIMENLABSPUBLIC/issues with the command you ran, the output of `ghx-deps --version`, your operating system and Python version, and the output (`--format json` output is the most useful). For a `--yak` problem, say whether you used `--yak-cache`, `--yak-offline` or `--yak-source`. For a `.gh` that is reported as not read, include the reason line from the report, and say whether the same definition saved as `.ghx` (File > Save As) reads. For `ghx-scripts`, include the `--format json` report (leave out `--show-code` unless you may share the code), the Rhino version that saved the file, and which component or reference was missed or misread. For a Grasshopper 2 `.ghz`, include the `--format json` report (or the "Not read" reason) and the Rhino 9 build that saved the file, and say whether the definition uses third-party plug-ins: a `.ghz` with a third-party plug-in is useful even when it reads correctly, because none has been checked yet. Attach a file only if you are allowed to share it. If `--extract` writes outside its directory or follows a link, report it privately as described in [SECURITY.md](../SECURITY.md).
 
 ## License
 

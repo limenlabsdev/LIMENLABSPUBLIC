@@ -49,8 +49,15 @@ body:
       description: For example, what Rhino's Check command or Revit reported for the same file.
     validations:
       required: true
+  - type: dropdown
+    id: filetype
+    attributes:
+      label: File type
+      description: For Grasshopper 2 .ghz files, ghx-deps reads only the plug-in requirements.
+      options: [".3dm", "Grasshopper 1 .ghx", "Grasshopper 1 .gh", "Grasshopper 2 .ghz (Rhino 9)", "Several types or a folder", "Not about a file"]
   - type: input
     id: rhino
     attributes:
       label: Rhino version that saved the file (if known)
-      placeholder: "Rhino 9 SR0"
+      description: For Rhino 9 pre-release builds, the full build number.
+      placeholder: "Rhino 8 SR12, or Rhino 9 9.3.26327"
