@@ -247,6 +247,8 @@ def load_definition(path: str | Path, *, allow_gh: bool = True, clusters: bool =
         raise GhxError(f"'{p}' is a folder.") from None
     except ET.ParseError as exc:
         raise GhxError(f"'{p}' is not valid XML ({exc}). It may be truncated or not a .ghx file.") from None
+    except (LookupError, ValueError) as exc:   # unknown/unusable encoding in the XML declaration (UnicodeError too)
+        raise GhxError(f"'{p}' declares an XML encoding that cannot be read ({type(exc).__name__}).") from None
     if root.tag != "Archive":
         raise GhxError(f"'{p}' is XML but not a Grasshopper archive (root element <{root.tag}>).")
     definition = _child(root, "Definition")
@@ -292,7 +294,7 @@ def _describe_container(p: Path) -> dict:
     except (zipfile.BadZipFile, OSError) as exc:
         raise GhxError(
             f"'{p}' is named .ghz but is not a readable zip archive ({exc}). It may be truncated. "
-            "ghx-deps reads Grasshopper 1 .ghx only.") from None
+            "Nothing was read from this file.") from None
 
 
 def _reject_container(p: Path) -> None:
@@ -310,7 +312,7 @@ def read_ghz(p: Path) -> Manifest:
     """Plug-in requirements of a Grasshopper 2 .ghz (Requirements.root only). Raises GhxError."""
     info = _describe_container(p)
     if info.get("entry_count_capped"):
-        raise GhxError(ghz_message(p, info), detail={"container": info})
+        raise GhxError(ghz_message(p, info, reader=True), detail={"container": info})
     n = info["entry_count"]
     count = f"{n} entr{'y' if n == 1 else 'ies'}"
     try:

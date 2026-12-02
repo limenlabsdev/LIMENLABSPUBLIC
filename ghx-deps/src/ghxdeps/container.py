@@ -167,7 +167,8 @@ def describe_zip(path: str | Path) -> dict:
     }
 
 
-def ghz_message(p: Path, info: dict) -> str:
+def ghz_message(p: Path, info: dict, *, reader: bool = False) -> str:
+    """Why a .ghz / zip was not read. ``reader`` is True when ghx-deps itself (which reads .ghz) gave up."""
     n = info["entry_count"]
     count = f"at least {n} entries" if info.get("entry_count_capped") else f"{n} entr{'y' if n == 1 else 'ies'}"
     if info["requirements_entry"]:
@@ -178,5 +179,8 @@ def ghz_message(p: Path, info: dict) -> str:
                "so it may not be a Grasshopper 2 definition")
     what = ("a Grasshopper 2 .ghz (zip archive)" if p.suffix.lower() == ".ghz"
             else "a zip archive, not XML (it may be a renamed Grasshopper 2 .ghz)")
-    return (f"'{p}' is {what}. {has}. ghx-deps reads Grasshopper 1 .ghx only and did not parse "
-            "the requirements: no plug-in dependencies were read from this file.")
+    if reader:
+        return (f"'{p}' is {what}. {has}. It has more entries than ghx-deps counts ({MAX_ENTRIES}), so ghx-deps "
+                "did not parse the requirements: no plug-in dependencies were read from this file.")
+    return (f"'{p}' is {what}. {has}. This command does not read .ghz files and read nothing from this one; "
+            "run ghx-deps on it to list its plug-in requirements.")

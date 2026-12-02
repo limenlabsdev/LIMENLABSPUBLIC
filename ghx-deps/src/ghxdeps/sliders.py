@@ -6,6 +6,7 @@ import sys
 
 from .canvas import canvas, item
 from .manifest import GhxError, read_definition
+from .safetext import sanitize
 
 # Grasshopper's built-in Number Slider type (GH_NumberSlider).
 SLIDER_TYPE = "57da07bd-ecab-415d-9d86-af36d7073abc"
@@ -47,7 +48,7 @@ def main(argv=None):
     try:
         sliders = read_sliders(args.definition)
     except (GhxError, OSError) as exc:
-        print(f"ghx-sliders: {exc}", file=sys.stderr)
+        print(f"ghx-sliders: {sanitize(exc)}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(sliders, indent=2))
@@ -57,5 +58,5 @@ def main(argv=None):
         for slider in sliders:
             name = slider["nickname"] or "Number Slider"
             value, low, high = (slider[key] or "?" for key in ("value", "min", "max"))
-            print(f"{name} [{slider['id']}] = {value} (range {low} to {high})")
+            print(f"{sanitize(name)} [{sanitize(slider['id'])}] = {sanitize(value)} (range {sanitize(low)} to {sanitize(high)})")
     return 0

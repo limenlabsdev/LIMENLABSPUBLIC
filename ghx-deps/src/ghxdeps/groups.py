@@ -5,6 +5,7 @@ import json
 import sys
 
 from .manifest import GhxError, read_definition
+from .safetext import sanitize
 
 # Grasshopper's built-in Group type, independent of its displayed name.
 GROUP_TYPE = "c552a431-af5b-46a9-a8a4-0fcbc27ef596"
@@ -44,7 +45,7 @@ def main(argv=None):
     try:
         groups = read_groups(args.definition)
     except (GhxError, OSError) as exc:
-        print(f"ghx-groups: {exc}", file=sys.stderr)
+        print(f"ghx-groups: {sanitize(exc)}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(groups, indent=2))
@@ -52,7 +53,7 @@ def main(argv=None):
         print("No groups on the top-level canvas.")
     else:
         for group in groups:
-            print(f"{group['nickname'] or '(unnamed group)'} [{group['id']}]")
+            print(f"{sanitize(group['nickname']) or '(unnamed group)'} [{sanitize(group['id'])}]")
             for member in group["members"]:
                 obj = member["object"]
                 if obj is None:
@@ -61,5 +62,5 @@ def main(argv=None):
                     label = obj["name"]
                     if obj["nickname"] and obj["nickname"] != label:
                         label += f" ({obj['nickname']})"
-                print(f"  {label} [{member['id']}]")
+                print(f"  {sanitize(label)} [{sanitize(member['id'])}]")
     return 0

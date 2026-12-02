@@ -19,7 +19,7 @@ from .ghio_binary import READER
 from .manifest import (NULL_ID, GhxError, Library, Manifest, assembly_name, discover, display_name, identity,
                        is_ghz, match_keys, read_manifest)
 from .readiness import NOTE, is_bundled, resolve, result_record
-from .safetext import md_cell, md_code, sanitize
+from .safetext import json_text, md_cell, md_code, sanitize
 from .yak import DEFAULT_SOURCE, YakClient, urllib_opener
 
 DASH = "\u2014"
@@ -451,14 +451,14 @@ def _json(results, errors, allow, rd=None) -> str:
         "files": [_file_json(m, allow) for m in results],
         "errors": [{"path": p, "message": msg, **(detail or {})} for p, msg, detail in errors],
     })
-    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    return json_text(json.dumps(doc, indent=2, ensure_ascii=False)) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog=TOOL_NAME, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
                                  description="List the plug-ins, components and file paths a Grasshopper .ghx or .gh "
-                                             "needs, without Rhino.")
-    ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx or .gh file, or folder (searched recursively)")
+                                             "needs,\nor the plug-in requirements of a Grasshopper 2 .ghz, without Rhino.")
+    ap.add_argument("paths", nargs="+", metavar="PATH", help=".ghx, .gh or .ghz file, or folder (searched recursively)")
     ap.add_argument("--format", choices=("md", "json"), default="md")
     ap.add_argument("--output", metavar="FILE")
     ap.add_argument("--no-clusters", action="store_true",

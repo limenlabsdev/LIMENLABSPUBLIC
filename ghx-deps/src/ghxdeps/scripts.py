@@ -167,7 +167,7 @@ def _r8_source(container: ET.Element, budget: _Budget, where: str) -> tuple[str,
     el = _item(container.find("chunks/chunk[@name='Script']"), "Text")
     text = "".join((el.text or "").split()) if el is not None else ""
     budget.take(len(text) * 3 // 4, where)          # checked before decoding
-    if len(text) % 4:                               # same answer on every Python (3.12+ rejects excess '=')
+    if len(text) % 4 or not _B64.fullmatch(text):   # same answer on every Python ('=' only as final padding)
         raise GhxError(f"{where}: its Script text is not valid base64")
     try:
         raw = base64.b64decode(text, validate=True)
@@ -356,6 +356,7 @@ def extract(reports, directory: str | Path) -> list[Path]:
     return written
 
 
+_B64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
 _INTERVAL = re.compile(r"[0-9]{1,10}")   # ASCII digits only: str.isdigit() accepts "²" and int() then fails
 
 EPILOG = """\

@@ -5,6 +5,7 @@ import json
 import sys
 
 from .manifest import GhxError, read_definition
+from .safetext import sanitize
 
 NOTE_TYPES = {
     "59e0b89a-e487-49f8-bab8-b5bab16be14c": ("Panel", "UserText"),
@@ -67,7 +68,7 @@ def run(report, description):
         _, definition = read_definition(args.definition)
         print(json.dumps(report(definition), indent=2))
     except (GhxError, OSError) as exc:
-        print(str(exc), file=sys.stderr)
+        print(sanitize(exc), file=sys.stderr)
         return 2
     return 0
 
