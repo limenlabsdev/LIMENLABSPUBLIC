@@ -28,6 +28,7 @@ from pathlib import Path
 
 from .directives import Directive, parse_directives
 from .manifest import GhxError, discover, load_definition
+from .safetext import md_cell, sanitize
 
 SCHEMA = "ghx-scripts/1"
 MIB = 1024 * 1024
@@ -48,21 +49,7 @@ CLUSTER = "f31d8d7a-7536-4cf2-9679-6a5f8a1b3b4d"
 EXTENSIONS = {"python": "py", "csharp": "cs", "unknown": "txt"}
 FAIL_ON = ("code", "packages", "git", "custom-index", "local-path", "timer", "hops", "any")
 
-_ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-_CONTROL_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _HEX = re.compile(r"[^0-9a-f]")
-
-
-def sanitize(text: str | None, *, multiline: bool = False) -> str:
-    """``text`` with ANSI escapes, control characters and bidi overrides replaced by ``?``.
-
-    ``multiline`` keeps newlines and tabs (for source text); otherwise they are replaced too.
-    """
-    if not text:
-        return ""
-    text = _ANSI.sub("?", text)
-    return (_CONTROL if multiline else _CONTROL_LINE).sub("?", text)
 
 
 @dataclass(frozen=True)
@@ -327,7 +314,7 @@ def _text(reports, errors, show_code: bool) -> str:
 
 
 def _md_cell(text: str) -> str:
-    return sanitize(text).replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+    return md_cell(text)
 
 
 def _md(reports, errors) -> str:

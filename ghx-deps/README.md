@@ -254,6 +254,7 @@ Shipped with Grasshopper (never reported as missing):
 - **Script components** (C#, VB, Python) are flagged by name in the `ghx-deps` report, and libraries their code imports are not detected. `ghx-scripts` finds script components by type instead, renamed ones included, and lists the packages their code asks Rhino to install; see [List scripts and package references before opening](#list-scripts-and-package-references-before-opening-ghx-scripts).
 - **File paths:** text values that look like absolute paths ending in a known file extension are listed. This is a heuristic, so it can miss paths or list ones that aren't really used.
 - **Binary `.gh` files** are read with a best-effort reader; see the next section.
+- **Text from the file is untrusted.** In Markdown and text output, names, versions, paths and messages from the definition have control characters, terminal escape sequences and bidirectional-text overrides replaced by `?`, and table cells escape `|`, `\` and the backtick. JSON keeps the exact values, so escape them yourself before putting them into HTML, Markdown or a terminal.
 - XML is parsed with Python's `xml.etree.ElementTree`, which does not fetch external entities. Still, only run it on files you would open in Grasshopper anyway.
 - Each `.ghx` is read into memory whole. Peak memory is roughly ten times the file size (about 0.7–0.8 GB for a 77 MB definition in our tests). There is no size limit for `.ghx`. A `.gh` is also read whole, within the limits below.
 

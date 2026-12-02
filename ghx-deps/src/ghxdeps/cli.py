@@ -19,6 +19,7 @@ from .ghio_binary import READER
 from .manifest import (NULL_ID, GhxError, Library, Manifest, assembly_name, discover, display_name, identity,
                        is_ghz, match_keys, read_manifest)
 from .readiness import NOTE, is_bundled, resolve, result_record
+from .safetext import md_cell, md_code, sanitize
 from .yak import DEFAULT_SOURCE, YakClient, urllib_opener
 
 DASH = "\u2014"
@@ -102,7 +103,7 @@ def _load_list(path: str, what: str) -> set[str]:
     """Lower-cased entries of a list file; one stderr note per null-Id line."""
     names, null_lines = _read_name_list(path, what)
     for n in null_lines:
-        sys.stderr.write(NULL_ID_NOTE.format(where=f"{path}: line {n}") + "\n")
+        sys.stderr.write(NULL_ID_NOTE.format(where=f"{sanitize(path)}: line {n}") + "\n")
     return {x.lower() for x in names}
 
 
@@ -242,29 +243,31 @@ def _readiness_md(rd) -> list[str]:
     counts = Counter(r["status"] for r in rd["libraries"] if r["status"])
     L = [f"## Readiness (Rhino {n})", "", rd["note"], ""]
     if rd["yak"]:
-        L += [f"Yak source: {rd['source']}. " + ("Offline: answers come from the local cache only; nothing was sent."
+        L += [f"Yak source: {sanitize(rd['source'])}. " + ("Offline: answers come from the local cache only; nothing was sent."
               if rd["offline"] else "--yak sends each plug-in's Id and name to this server; file paths and "
               "definition contents are not sent."), ""]
         L += ["Statuses: " + (", ".join(f"{c} {s}" for s, c in sorted(counts.items())) or "none") + ".", ""]
     missing = [r for r in rd["libraries"] if r["installed"] is False]
     if any(r["installed"] is not None for r in rd["libraries"]):
-        L += [(f"Not in the installed list: {', '.join(r['name'] or r['assembly'] or r['id'] for r in missing)}."
+        L += [(f"Not in the installed list: {', '.join(sanitize(r['name'] or r['assembly'] or r['id']) for r in missing)}."
                if missing else "Every library is in the installed list or ships with Rhino."), ""]
     L += [f"| Library | Id | Yak package | Match | Status | Rhino {n} build | Platforms | Installed | Used by |",
           "|---|---|---|---|---|---|---|---|---|"]
     for r in rd["libraries"]:
         b = r["target_build"] or {}
-        plat = ", ".join(b.get("platforms", [])) or DASH
+        plat = md_cell(", ".join(b.get("platforms", []))) or DASH
         if "platform_covered" in b:
             plat += " (requested platform covered)" if b["platform_covered"] else " (requested platform not covered)"
-        build = (f"{b['version']} ({', '.join(b['rhino_versions'])}{', pre-release' if b['prerelease'] else ''})"
-                 if b else DASH)
+        build = (md_cell(f"{b['version']} ({', '.join(b['rhino_versions'])}"
+                         f"{', pre-release' if b['prerelease'] else ''})") if b else DASH)
         status = r["status"] or DASH
         if r["error"]:
             status += f": {r['error']}"
+        status = md_cell(status)
         inst = DASH if r["installed"] is None else ("yes" if r["installed"] else "**no**")
-        L.append(f"| {r['name'] or r['assembly'] or '(no name)'} | {r['id']} | {', '.join(r['packages']) or DASH} | "
-                 f"{r['match'] or DASH} | {status} | {build} | {plat} | {inst} | {len(r['used_by'])} file(s) |")
+        L.append(f"| {md_cell(r['name'] or r['assembly'] or '(no name)')} | {md_cell(r['id'])} | "
+                 f"{md_cell(', '.join(r['packages'])) or DASH} | "
+                 f"{md_cell(r['match']) or DASH} | {status} | {build} | {plat} | {inst} | {len(r['used_by'])} file(s) |")
     L.append("")
     return L
 
@@ -278,7 +281,7 @@ def _readiness_line(m: Manifest, rd) -> list[str]:
         bits = [r["status"]] if r["status"] else []
         if r["installed"] is not None:
             bits.append("installed" if r["installed"] else "not installed")
-        parts.append(f"{r['name'] or r['assembly'] or r['id']} {' / '.join(bits) or DASH}")
+        parts.append(f"{sanitize(r['name'] or r['assembly'] or r['id'])} {' / '.join(bits) or DASH}")
     return [f"Readiness (Rhino {rd['target_rhino']}): " + "; ".join(parts) + ".", ""]
 
 
@@ -321,7 +324,7 @@ def _md(results, errors, allow, rd=None) -> str:
     if libs_all:
         L += ["## Plug-in libraries (all files)", "", "| Library | Version | Used by |", "|---|---|---|"]
         for (name, ver), files in sorted(libs_all.items(), key=lambda kv: (kv[0][0].lower(), kv[0][1])):
-            L.append(f"| {name or '(no name)'} | {ver or DASH} | {len(files)} file(s) |")
+            L.append(f"| {md_cell(name or '(no name)')} | {md_cell(ver) or DASH} | {len(files)} file(s) |")
         L.append("")
     if rd is not None:
         L += _readiness_md(rd)
@@ -330,26 +333,27 @@ def _md(results, errors, allow, rd=None) -> str:
             L += _ghz_md(m, allow, rd)
             continue
         binary = " (binary .gh, best-effort reader)" if m.source_format == "gh" else ""
-        L += [f"## {m.path}{binary}", "",
-              f"Saved with Grasshopper {m.grasshopper_version or 'unknown'}. "
+        L += [f"## {sanitize(m.path)}{binary}", "",
+              f"Saved with Grasshopper {sanitize(m.grasshopper_version) or 'unknown'}. "
               f"{m.object_count} top-level object(s), {len(m.components)} distinct.", ""]
         if m.libraries:
             L += ["| Library | Version | Author | Id |", "|---|---|---|---|"]
             for lib in m.libraries:
                 tag = " (only inside clusters)" if lib.cluster_only else ""
-                L.append(f"| {display_name(lib)}{tag} | {lib.display_version or DASH} | {lib.author or DASH} | {lib.id} |")
+                L.append(f"| {md_cell(display_name(lib))}{tag} | {md_cell(lib.display_version) or DASH} | "
+                         f"{md_cell(lib.author) or DASH} | {md_cell(lib.id)} |")
         else:
             L.append("No plug-in libraries recorded.")
         L.append("")
         if m.warnings:
-            L += [f"Warning: {w}" for w in m.warnings] + [""]
+            L += [f"Warning: {sanitize(w)}" for w in m.warnings] + [""]
         if rd is not None:
             L += _readiness_line(m, rd)
         bad = _not_allowed(m, allow)
         if bad:
-            L += ["Not on the allowlist: " + ", ".join(sorted(display_name(b) for b in bad)) + ".", ""]
+            L += ["Not on the allowlist: " + ", ".join(sorted(sanitize(display_name(b)) for b in bad)) + ".", ""]
         if m.script_components:
-            L += ["Script components: " + ", ".join(f"{n} x{c}" for n, c in sorted(m.script_components.items()))
+            L += ["Script components: " + ", ".join(f"{sanitize(n)} x{c}" for n, c in sorted(m.script_components.items()))
                   + ". Their code may import further libraries that are not listed above.", ""]
         cs = m.cluster_scan
         if not cs.enabled and m.clusters:
@@ -364,24 +368,25 @@ def _md(results, errors, allow, rd=None) -> str:
                   "of its own in every file, so a plug-in used only inside a cluster may still be missing.", ""]
             if cs.script_components:
                 L += ["Script components inside clusters: " + ", ".join(
-                    f"{n} x{c}" for n, c in sorted(cs.script_components.items())) + ".", ""]
+                    f"{sanitize(n)} x{c}" for n, c in sorted(cs.script_components.items())) + ".", ""]
         elif m.clusters:
             L += [f"Clusters: {m.clusters}.", ""]
         if m.file_references:
-            L += ["Absolute file paths found in the definition:", ""] + [f"- `{r}`" for r in m.file_references] + [""]
+            L += ["Absolute file paths found in the definition:", ""] + [f"- {md_code(r)}" for r in m.file_references] + [""]
     for path, msg, _detail in errors:
-        L += [f"## {path}", "", f"Not read: {msg}", ""]
+        L += [f"## {sanitize(path)}", "", f"Not read: {sanitize(msg)}", ""]
     return "\n".join(L)
 
 
 def _ghz_md(m: Manifest, allow, rd) -> list[str]:
     def row(lib):
         objs = DASH if lib.object_types is None else str(lib.object_types)
-        return f"| {lib.name or '(no name)'} | {lib.version or DASH} | {'yes' if lib.core else 'no'} | {objs} | {lib.gh2_id} |"
+        return (f"| {md_cell(lib.name or '(no name)')} | {md_cell(lib.version) or DASH} | "
+                f"{'yes' if lib.core else 'no'} | {objs} | {md_cell(lib.gh2_id)} |")
     third = [lib for lib in m.libraries if not lib.core]
     core = [lib for lib in m.libraries if lib.core]
     head = ["| Plug-in | Version | Core | Object types | GH2 id |", "|---|---|---|---|---|"]
-    L = [f"## {m.path} (Grasshopper 2 .ghz, Requirements.root)", "",
+    L = [f"## {sanitize(m.path)} (Grasshopper 2 .ghz, Requirements.root)", "",
          f"{len(m.libraries)} plug-in requirement(s) recorded: {len(third)} third-party, {len(core)} shipped with "
          "Grasshopper. Only the requirements entry is read; Document.root is not read, so components, scripts, "
          "clusters and file paths are not listed.", ""]
@@ -397,7 +402,7 @@ def _ghz_md(m: Manifest, allow, rd) -> list[str]:
         L += _readiness_line(m, rd)
     bad = _not_allowed(m, allow)
     if bad:
-        L += ["Not on the allowlist: " + ", ".join(sorted(display_name(b) for b in bad)) + ".", ""]
+        L += ["Not on the allowlist: " + ", ".join(sorted(sanitize(display_name(b)) for b in bad)) + ".", ""]
     return L
 
 
@@ -485,7 +490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         allow = _load_allow(args)
         installed = _load_list(args.installed, "Installed list") if args.installed else None  # before any lookup
     except GhxError as exc:
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(f"{sanitize(exc)}\n")
         return 2
     ghx, gh = discover(args.paths)
     if not ghx and not gh:

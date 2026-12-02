@@ -9,6 +9,7 @@ from collections import Counter
 import json
 import sys
 
+from .safetext import sanitize
 from .manifest import GhxError, is_ghz, read_manifest
 
 MIXED_NOTE = ("one file is a Grasshopper 2 .ghz and the other is not; their plug-ins use different id spaces "
@@ -83,11 +84,11 @@ def main(argv=None):
     try:
         before, after = read_manifest(args.before), read_manifest(args.after)
     except (GhxError, OSError) as exc:
-        print(f"ghx-deps-diff: {exc}", file=sys.stderr)
+        print(f"ghx-deps-diff: {sanitize(exc)}", file=sys.stderr)
         return 2
     for m in (before, after):
         for warning in m.warnings:
-            print(f"ghx-deps-diff: warning: {warning}", file=sys.stderr)
+            print(f"ghx-deps-diff: warning: {sanitize(warning)}", file=sys.stderr)
     if (before.source_format == "ghz") != (after.source_format == "ghz"):
         print(f"ghx-deps-diff: note: {MIXED_NOTE}.", file=sys.stderr)
     changes = compare(before, after)
@@ -100,9 +101,9 @@ def main(argv=None):
             if kind == "plugin":
                 b, a = change["before"] or "absent", change["after"] or "absent"
                 extra = f" (name was {json.dumps(change['name_before'])})" if "name_before" in change else ""
-                print(f"{kind} {fields}: {b} -> {a}{extra}")
+                print(f"{kind} {fields}: {sanitize(b)} -> {sanitize(a)}{extra}")
                 continue
-            print(f"{kind} {fields}: {change['before']} -> {change['after']}")
+            print(f"{kind} {fields}: {sanitize(change['before'])} -> {sanitize(change['after'])}")
     else:
         print("No dependency changes.")
     return 1 if args.check and changes else 0
