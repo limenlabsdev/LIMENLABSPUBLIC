@@ -81,21 +81,43 @@ def parse_plugins_txt(lines) -> list[dict]:
     The format is not documented; it was seen in public files saved before Grasshopper 2 wrote
     Requirements.root. A first group written as the word STANDARD (seen for every plug-in shipped
     with Grasshopper) is read as 00000000 and the row gets ``standard: true``. Lines that do not
-    match are skipped. Text is cleaned; at most PLUGINS_TXT_ENTRIES rows are returned.
+    match are skipped. Text is cleaned; at most PLUGINS_TXT_ENTRIES rows are returned (see
+    :func:`scan_plugins_txt` for the total count).
     """
-    rows = []
+    return scan_plugins_txt(lines)[0]
+
+
+def scan_plugins_txt(lines) -> tuple[list[dict], int]:
+    """``(rows, total)``: the first PLUGINS_TXT_ENTRIES matching rows, in file order, and the number
+    of lines that match in the whole input (so a caller can say when the list was cut).
+    Duplicate rows are kept as they are in the file; see :func:`distinct_plugins_txt_rows`.
+    """
+    rows, total = [], 0
     for line in lines:
         m = _PLUGINS_TXT_ROW.fullmatch(line)
         if m is None:
+            continue
+        total += 1
+        if len(rows) >= PLUGINS_TXT_ENTRIES:
             continue
         first = m.group(1)
         std = first == "STANDARD"
         guid = "-".join(["00000000" if std else first, *m.group(2, 3, 4, 5)]).lower()
         rows.append({"id": "-".join(m.group(1, 2, 3, 4, 5)), "guid": guid, "standard": std,
                      "version": clean(m.group(6).strip())[:MAX_STRING], "name": clean(m.group(7))[:MAX_STRING]})
-        if len(rows) >= PLUGINS_TXT_ENTRIES:
-            break
-    return rows
+    return rows, total
+
+
+def distinct_plugins_txt_rows(rows: list[dict]) -> list[dict]:
+    """Rows with repeats removed, first occurrence kept, file order kept. Two rows are the same when
+    their GUID (lower case; STANDARD read as 00000000), version and name are equal."""
+    seen, out = set(), []
+    for r in rows:
+        key = (r["guid"], r["version"], r["name"])
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
 
 
 def clean(text: str) -> str:
@@ -340,12 +362,19 @@ class NoRequirements(Exception):
 
     ``plugins_txt``: first lines of Plugins.txt, if any. ``plugins_txt_entries``: the rows of
     Plugins.txt that match its observed format (see :func:`parse_plugins_txt`), or None.
+    ``plugins_txt_rows``: how many lines matched in the whole entry (may exceed the rows kept).
+    ``plugins_txt_error``: why a Plugins.txt that is present was not read (over its size limit,
+    encrypted, over the compression ratio, ...), else None.
     """
 
-    def __init__(self, plugins_txt: list[str] | None, plugins_txt_entries: list[dict] | None = None):
+    def __init__(self, plugins_txt: list[str] | None, plugins_txt_entries: list[dict] | None = None,
+                 plugins_txt_rows: int | None = None, plugins_txt_error: str | None = None):
         super().__init__("no Requirements.root")
         self.plugins_txt = plugins_txt
         self.plugins_txt_entries = plugins_txt_entries
+        self.plugins_txt_rows = (len(plugins_txt_entries) if plugins_txt_rows is None and plugins_txt_entries
+                                 is not None else plugins_txt_rows)
+        self.plugins_txt_error = plugins_txt_error
 
 
 def read_requirements(path: str | Path) -> GhzRequirements:
@@ -358,14 +387,17 @@ def read_requirements(path: str | Path) -> GhzRequirements:
         info = _find(zf, ENTRY)
         if info is None:
             txt = _find(zf, "Plugins.txt")
-            lines = entries = None
+            lines = entries = total = None
             if txt is not None:
-                raw = _read_entry(zf, txt, MAX_PLUGINS_TXT_BYTES, "Plugins.txt")
+                try:
+                    raw = _read_entry(zf, txt, MAX_PLUGINS_TXT_BYTES, "Plugins.txt")
+                except GhzError as exc:   # the Plugins.txt is the problem, not Requirements.root
+                    raise NoRequirements(None, None, None, str(exc)) from None
                 decoded = raw.decode("utf-8", errors="replace")
                 lines = [clean(x)[:MAX_STRING] for x in decoded.splitlines()[:PLUGINS_TXT_LINES]]
                 rows = re.split(r"\r\n|\r|\n", decoded.removeprefix("\ufeff"))
-                entries = parse_plugins_txt(rows)   # line breaks only: U+2028 inside a name stays in it
-            raise NoRequirements(lines, entries)
+                entries, total = scan_plugins_txt(rows)   # line breaks only: U+2028 inside a name stays in it
+            raise NoRequirements(lines, entries, total)
         data = _read_entry(zf, info, MAX_REQUIREMENTS_BYTES, ENTRY)
         ver = _find(zf, "version")
         archive_version = None

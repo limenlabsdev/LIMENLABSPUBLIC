@@ -317,19 +317,34 @@ def _ghz_what(p: Path) -> str:
 PLUGINS_TXT_NAMED = 10
 
 
-def _plugins_txt_note(entries: list[dict]) -> str:
-    """Error-message sentence for a Plugins.txt found instead of Requirements.root."""
+def _plugins_txt_note(entries: list[dict], total: int | None = None) -> str:
+    """Error-message sentence for a Plugins.txt found instead of Requirements.root.
+
+    Repeated rows (same GUID, version and name) are named and counted once; the JSON keeps every
+    row. When the file has more matching rows than are kept, the message says so.
+    """
     if not entries:
         return (' It has a Plugins.txt entry, but no line in the expected <id> (<version>) "<name>" form; '
                 "its first lines are in the JSON report (for information only).")
-    third = [e for e in entries if not e["standard"]]
-    pick = third or entries
+    total = len(entries) if total is None else total
+    distinct = ghz.distinct_plugins_txt_rows(entries)
+    third = [e for e in distinct if not e["standard"]]
+    pick = third or distinct
     shown = [f"{e['name'] or '(no name)'} {e['version']}".rstrip() for e in pick[:PLUGINS_TXT_NAMED]]
     more = len(pick) - len(shown)
     what = f"{len(third)} third-party: " if third else "all marked STANDARD (shipped with Grasshopper): "
-    return (f" Its Plugins.txt lists {len(entries)} plug-in(s), {what}" + ", ".join(shown)
-            + (f" and {more} more" if more > 0 else "") + ". That list is undocumented and was not checked "
-            "as requirements; it is in the JSON report (ghz.plugins_txt_entries) for information only.")
+    dups = len(entries) - len(distinct)
+    count = f"{len(distinct)} plug-in(s)"
+    if dups:
+        count += f" ({len(entries)} rows, {dups} of them repeat an earlier row)"
+    cut = ""
+    if total > len(entries):
+        count = f"at least {count}"
+        cut = (f" Only the first {len(entries)} of its {total} matching rows were read "
+               "(ghz.plugins_txt_entries_truncated in JSON).")
+    return (f" Its Plugins.txt lists {count}, {what}" + ", ".join(shown)
+            + (f" and {more} more" if more > 0 else "") + "." + cut + " That list is undocumented and was not "
+            "checked as requirements; it is in the JSON report (ghz.plugins_txt_entries) for information only.")
 
 
 def read_ghz(p: Path) -> Manifest:
@@ -344,13 +359,25 @@ def read_ghz(p: Path) -> Manifest:
     except ghz.NoRequirements as exc:
         detail = {"container": info}
         entries = exc.plugins_txt_entries or []
-        if exc.plugins_txt is not None:
-            detail["ghz"] = {"plugins_txt": exc.plugins_txt, "plugins_txt_entries": entries}
+        note = ""
+        if exc.plugins_txt_error is not None:
+            detail["ghz"] = {"plugins_txt": None, "plugins_txt_entries": None,
+                             "plugins_txt_error": exc.plugins_txt_error}
+            note = (f" It has a Plugins.txt entry, but it was not read: {exc.plugins_txt_error}. "
+                    "No plug-in names were taken from it.")
+        elif exc.plugins_txt is not None:
+            total = exc.plugins_txt_rows if exc.plugins_txt_rows is not None else len(entries)
+            distinct = ghz.distinct_plugins_txt_rows(entries)
+            detail["ghz"] = {"plugins_txt": exc.plugins_txt, "plugins_txt_entries": entries,
+                             "plugins_txt_entries_total": total,
+                             "plugins_txt_entries_truncated": total > len(entries),
+                             "plugins_txt_duplicate_rows": len(entries) - len(distinct)}
+            note = _plugins_txt_note(entries, total)
         raise GhxError(
             f"'{p}' is {_ghz_what(p)} with {count} and no Requirements.root entry at the archive root: "
             "a Grasshopper 2 .ghz without a Requirements.root entry (saved before Grasshopper 2 recorded "
             "requirements, or not a Grasshopper 2 file); its plug-ins cannot be listed without opening it."
-            + (_plugins_txt_note(entries) if exc.plugins_txt is not None else ""), detail=detail) from None
+            + note, detail=detail) from None
     except ghz.GhzError as exc:
         raise GhxError(
             f"'{p}' is {_ghz_what(p)} whose Requirements.root could not be read: {exc}. The file may be "

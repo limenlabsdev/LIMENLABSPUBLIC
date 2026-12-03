@@ -315,6 +315,8 @@ def _not_allowed(m: Manifest, allow: set[str] | None):
 def _md_source_line(results) -> str:
     """Where the listed libraries come from, for the kinds of file in this report."""
     kinds = {m.source_format == "ghz" for m in results}
+    if not kinds:
+        return "No file was read, so no plug-ins or libraries are listed; the reason for each file is below."
     if kinds == {True}:
         return ("Plug-ins are those each Grasshopper 2 .ghz records in its Requirements.root entry; "
                 "the document itself is not read.")
@@ -519,6 +521,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         Path(args.output).write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
+    for path, _msg, detail in errors:   # a cut Plugins.txt list is in the report; say so on stderr too
+        g = (detail or {}).get("ghz") or {}
+        if g.get("plugins_txt_entries_truncated"):
+            sys.stderr.write(f"{TOOL_NAME}: warning: '{sanitize(path)}': only the first "
+                             f"{len(g['plugins_txt_entries'])} of {g['plugins_txt_entries_total']} Plugins.txt "
+                             "rows are listed.\n")
     if errors:
         return 2
     return _exit_for(results, allow, rd, fail_on)
