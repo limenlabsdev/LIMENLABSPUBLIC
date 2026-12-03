@@ -77,7 +77,8 @@ def test_third_party_rows_come_first(tp):
 def test_library_dict_keys_only_for_ghz_rows(tp):
     d = read_manifest(tp).libraries[0].to_dict()
     assert d == {"name": "Example Plugin", "version": "1.2.3.4", "assembly_version": "", "assembly_full_name": "",
-                 "author": "", "id": "", "gh2_id": W.gid(500).hex(), "core": False, "object_types": 3}
+                 "author": "", "id": "", "gh2_id": W.gid(500).hex(),
+                 "gh2_guid": "00000000-01f4-0000-0000-000000000000", "core": False, "object_types": 3}
     gh1 = Library("A", "1", "", "", "", "")
     assert set(gh1.to_dict()) == {"name", "version", "assembly_version", "assembly_full_name", "author", "id"}
 
@@ -100,7 +101,7 @@ def test_cli_markdown_core_section(tp, run):
     sec = out[out.index("(Grasshopper 2 .ghz, Requirements.root)"):]
     third, core = sec.index("| Example Plugin |"), sec.index("Shipped with Grasshopper")
     assert third < core < sec.index("| Grasshopper |")
-    assert "| Plug-in | Version | Core | Object types | GH2 id |" in out
+    assert "| Plug-in | Version | Core | Object types | GH2 id (GUID) |" in out
     assert "Document.root is not read" in out
 
 

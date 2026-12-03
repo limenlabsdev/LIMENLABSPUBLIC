@@ -9,6 +9,7 @@ from collections import Counter
 import json
 import sys
 
+from . import ghz
 from .safetext import sanitize
 from .manifest import GhxError, is_ghz, read_manifest
 
@@ -64,7 +65,7 @@ def compare(before, after):
         if a == b:
             continue
         name, _ver, core = b or a
-        change = {"kind": "plugin", "gh2_id": gid, "name": name, "core": core,
+        change = {"kind": "plugin", "gh2_id": gid, "gh2_guid": ghz.guid_text(gid), "name": name, "core": core,
                   "before": a[1] if a else None, "after": b[1] if b else None}
         if a and b and a[0] != b[0]:
             change["name_before"] = a[0]

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import struct
+import uuid
 import zipfile
 import zlib
 from dataclasses import dataclass, field
@@ -43,6 +44,7 @@ MAX_ARRAY = 100_000
 MAX_STRING = 4096                         # bytes
 MAX_DEPTH = 8
 PLUGINS_TXT_LINES = 50
+PLUGINS_TXT_ENTRIES = MAX_PLUGINS
 
 NODE_KIND = 2
 T_BOOL, T_INT32, T_ID, T_VERSION, T_STRING, T_ID_ARRAY = 1, 4, 0x80, 0x2000, 0x4000, -128
@@ -54,6 +56,46 @@ _CONTROL = re.compile(r"\x1b|[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-
 
 class GhzError(Exception):
     """Requirements.root (or the archive around it) could not be read. Message is user-facing."""
+
+
+def guid_text(hex_id: str) -> str:
+    """The 16 id bytes (32 hex digits) as a GUID string, read in .NET byte order.
+
+    Grasshopper 2 writes plug-in ids the way .NET's ``Guid.ToByteArray`` does: the first three
+    groups little-endian. Read that way, the ids of public sample files match the ids the same
+    files list in ``Plugins.txt``. Returns "" when the text is not 32 hex digits.
+    """
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", hex_id or ""):
+        return ""
+    return str(uuid.UUID(bytes_le=bytes.fromhex(hex_id)))
+
+
+_PLUGINS_TXT_ROW = re.compile(
+    r'\s*(STANDARD|[0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{12})'
+    r'\s+\(([^()]{0,64})\)\s+"(.*)"\s*')
+
+
+def parse_plugins_txt(lines) -> list[dict]:
+    """Best-effort rows from Plugins.txt lines of the form <id> (<version>) "<name>".
+
+    The format is not documented; it was seen in public files saved before Grasshopper 2 wrote
+    Requirements.root. A first group written as the word STANDARD (seen for every plug-in shipped
+    with Grasshopper) is read as 00000000 and the row gets ``standard: true``. Lines that do not
+    match are skipped. Text is cleaned; at most PLUGINS_TXT_ENTRIES rows are returned.
+    """
+    rows = []
+    for line in lines:
+        m = _PLUGINS_TXT_ROW.fullmatch(line)
+        if m is None:
+            continue
+        first = m.group(1)
+        std = first == "STANDARD"
+        guid = "-".join(["00000000" if std else first, *m.group(2, 3, 4, 5)]).lower()
+        rows.append({"id": "-".join(m.group(1, 2, 3, 4, 5)), "guid": guid, "standard": std,
+                     "version": clean(m.group(6).strip())[:MAX_STRING], "name": clean(m.group(7))[:MAX_STRING]})
+        if len(rows) >= PLUGINS_TXT_ENTRIES:
+            break
+    return rows
 
 
 def clean(text: str) -> str:
@@ -88,6 +130,10 @@ class Plugin:
     gh2_id: str
     object_types: int | None
     unknown_fields: tuple = ()
+
+    @property
+    def gh2_guid(self) -> str:
+        return guid_text(self.gh2_id)
 
 
 @dataclass
@@ -290,11 +336,16 @@ def _find(zf: zipfile.ZipFile, name: str) -> zipfile.ZipInfo | None:
 
 
 class NoRequirements(Exception):
-    """No Requirements.root at the archive root. ``plugins_txt``: first lines of Plugins.txt, if any."""
+    """No Requirements.root at the archive root.
 
-    def __init__(self, plugins_txt: list[str] | None):
+    ``plugins_txt``: first lines of Plugins.txt, if any. ``plugins_txt_entries``: the rows of
+    Plugins.txt that match its observed format (see :func:`parse_plugins_txt`), or None.
+    """
+
+    def __init__(self, plugins_txt: list[str] | None, plugins_txt_entries: list[dict] | None = None):
         super().__init__("no Requirements.root")
         self.plugins_txt = plugins_txt
+        self.plugins_txt_entries = plugins_txt_entries
 
 
 def read_requirements(path: str | Path) -> GhzRequirements:
@@ -307,12 +358,14 @@ def read_requirements(path: str | Path) -> GhzRequirements:
         info = _find(zf, ENTRY)
         if info is None:
             txt = _find(zf, "Plugins.txt")
-            lines = None
+            lines = entries = None
             if txt is not None:
                 raw = _read_entry(zf, txt, MAX_PLUGINS_TXT_BYTES, "Plugins.txt")
-                lines = [clean(x)[:MAX_STRING] for x in
-                         raw.decode("utf-8", errors="replace").splitlines()[:PLUGINS_TXT_LINES]]
-            raise NoRequirements(lines)
+                decoded = raw.decode("utf-8", errors="replace")
+                lines = [clean(x)[:MAX_STRING] for x in decoded.splitlines()[:PLUGINS_TXT_LINES]]
+                rows = re.split(r"\r\n|\r|\n", decoded.removeprefix("\ufeff"))
+                entries = parse_plugins_txt(rows)   # line breaks only: U+2028 inside a name stays in it
+            raise NoRequirements(lines, entries)
         data = _read_entry(zf, info, MAX_REQUIREMENTS_BYTES, ENTRY)
         ver = _find(zf, "version")
         archive_version = None

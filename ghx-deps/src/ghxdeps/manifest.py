@@ -56,7 +56,7 @@ class Library:
     id: str
     cluster_only: bool = False   # recorded only inside a cluster, not in the top-level GHALibraries
     # Grasshopper 2 .ghz rows only (``core`` is None for every .ghx/.gh row):
-    gh2_id: str = ""                 # raw 16-byte id as 32 lower-case hex digits (not a GUID claim)
+    gh2_id: str = ""                 # raw 16-byte id as 32 lower-case hex digits (identity key)
     core: bool | None = None         # True: shipped with Grasshopper
     object_types: int | None = None  # number of object type ids the plug-in contributed
     unknown_fields: tuple = ()       # (name, value) leaves this version does not interpret
@@ -67,10 +67,16 @@ class Library:
         if self.cluster_only:   # additive key, present only when true
             d["cluster_only"] = True
         if is_ghz(self):        # additive keys, .ghz rows only
-            d.update({"gh2_id": self.gh2_id, "core": self.core, "object_types": self.object_types})
+            d.update({"gh2_id": self.gh2_id, "gh2_guid": self.gh2_guid, "core": self.core,
+                      "object_types": self.object_types})
             if self.unknown_fields:
                 d["unknown_fields"] = {k: list(v) if isinstance(v, tuple) else v for k, v in self.unknown_fields}
         return d
+
+    @property
+    def gh2_guid(self) -> str:
+        """``gh2_id`` as a GUID string in .NET byte order ("" for .ghx/.gh rows)."""
+        return ghz.guid_text(self.gh2_id) if self.gh2_id else ""
 
     @property
     def display_version(self) -> str:
@@ -308,6 +314,24 @@ def _ghz_what(p: Path) -> str:
             else "a zip archive, not XML (it may be a renamed Grasshopper 2 .ghz)")
 
 
+PLUGINS_TXT_NAMED = 10
+
+
+def _plugins_txt_note(entries: list[dict]) -> str:
+    """Error-message sentence for a Plugins.txt found instead of Requirements.root."""
+    if not entries:
+        return (' It has a Plugins.txt entry, but no line in the expected <id> (<version>) "<name>" form; '
+                "its first lines are in the JSON report (for information only).")
+    third = [e for e in entries if not e["standard"]]
+    pick = third or entries
+    shown = [f"{e['name'] or '(no name)'} {e['version']}".rstrip() for e in pick[:PLUGINS_TXT_NAMED]]
+    more = len(pick) - len(shown)
+    what = f"{len(third)} third-party: " if third else "all marked STANDARD (shipped with Grasshopper): "
+    return (f" Its Plugins.txt lists {len(entries)} plug-in(s), {what}" + ", ".join(shown)
+            + (f" and {more} more" if more > 0 else "") + ". That list is undocumented and was not checked "
+            "as requirements; it is in the JSON report (ghz.plugins_txt_entries) for information only.")
+
+
 def read_ghz(p: Path) -> Manifest:
     """Plug-in requirements of a Grasshopper 2 .ghz (Requirements.root only). Raises GhxError."""
     info = _describe_container(p)
@@ -319,14 +343,14 @@ def read_ghz(p: Path) -> Manifest:
         req = ghz.read_requirements(p)
     except ghz.NoRequirements as exc:
         detail = {"container": info}
+        entries = exc.plugins_txt_entries or []
         if exc.plugins_txt is not None:
-            detail["ghz"] = {"plugins_txt": exc.plugins_txt}
+            detail["ghz"] = {"plugins_txt": exc.plugins_txt, "plugins_txt_entries": entries}
         raise GhxError(
             f"'{p}' is {_ghz_what(p)} with {count} and no Requirements.root entry at the archive root: "
             "a Grasshopper 2 .ghz without a Requirements.root entry (saved before Grasshopper 2 recorded "
             "requirements, or not a Grasshopper 2 file); its plug-ins cannot be listed without opening it."
-            + (" Its Plugins.txt entry is listed in the JSON report (unverified format, for information only)."
-               if exc.plugins_txt is not None else ""), detail=detail) from None
+            + (_plugins_txt_note(entries) if exc.plugins_txt is not None else ""), detail=detail) from None
     except ghz.GhzError as exc:
         raise GhxError(
             f"'{p}' is {_ghz_what(p)} whose Requirements.root could not be read: {exc}. The file may be "

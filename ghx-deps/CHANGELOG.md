@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Grasshopper 2 `.ghz`: Markdown shows plug-in ids as GUIDs, read in .NET byte order, so they can be compared with the ids in Grasshopper 2's `Plugins.txt`; JSON adds `gh2_guid` to `.ghz` libraries, readiness records and `ghx-deps-diff` plug-in changes, and keeps `gh2_id` (raw hex) unchanged.
+- Grasshopper 2 `.ghz` without `Requirements.root`: the lines of its `Plugins.txt` that follow the observed `<id> (<version>) "<name>"` form are listed as `ghz.plugins_txt_entries` in JSON and named in the error message (up to 10, third-party first). The file is still reported as not read (exit 2).
+- Markdown summary line now says where the list comes from when a report contains `.ghz` files (it used to say "GHALibraries list" for them too).
 - Fixed: a file name that is not valid UTF-8 (possible on Linux) made `ghx-deps` and `ghx-scripts` stop with a Python traceback (exit 1) when printing Markdown or text, and `ghx-deps --output` on any system. The file is now read; Markdown and text show `?` for the bytes that can't be decoded, and `ghx-deps` JSON keeps them as `\udcXX` escapes.
 - Fixed: a `.ghx` whose XML declaration names an unknown or unusable encoding (for example a damaged `encoding="utf-8"`) stopped every command with a traceback (exit 1), and in a folder run no report was written at all. It is now reported as not read (exit 2) with the reason, and the other files are still reported.
 - Fixed: `ghx-groups` and `ghx-sliders` text output now cleans nicknames, ids and slider values like the other commands (control characters, terminal escape sequences, bidirectional-text overrides and line breaks become `?`), and so do the error messages of `ghx-groups`, `ghx-sliders`, `ghx-notes` and `ghx-wires`. Their `--json` output is unchanged.

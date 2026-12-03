@@ -210,7 +210,7 @@ def _readiness(results, args, installed: set[str] | None = None) -> dict:
                     rec["yak_match"] = "name"   # display name, not a Yak package name
             else:
                 rec = result_record(lib, assemblies=asms)
-            rec.update({"gh2_id": lib.gh2_id, "core": lib.core, "installed": None})
+            rec.update({"gh2_id": lib.gh2_id, "gh2_guid": lib.gh2_guid, "core": lib.core, "installed": None})
             if installed is not None:
                 rec["installed_note"] = installed_note
             rec["used_by"] = sorted(set(used_by))
@@ -312,6 +312,18 @@ def _not_allowed(m: Manifest, allow: set[str] | None):
     return [lib for lib in m.libraries if lib.core is not True and not match_keys(lib) & allow]
 
 
+def _md_source_line(results) -> str:
+    """Where the listed libraries come from, for the kinds of file in this report."""
+    kinds = {m.source_format == "ghz" for m in results}
+    if kinds == {True}:
+        return ("Plug-ins are those each Grasshopper 2 .ghz records in its Requirements.root entry; "
+                "the document itself is not read.")
+    if kinds == {True, False}:
+        return ("Libraries are those each .ghx/.gh records in its GHALibraries list and, for Grasshopper 2 "
+                ".ghz files, the plug-ins in Requirements.root; components (.ghx/.gh only) are counted by name.")
+    return "Libraries are those the definition records in its GHALibraries list; components are counted by name."
+
+
 def _md(results, errors, allow, rd=None) -> str:
     libs_all: dict[tuple[str, str], set[str]] = {}
     for m in results:
@@ -319,8 +331,7 @@ def _md(results, errors, allow, rd=None) -> str:
             libs_all.setdefault((display_name(lib), lib.display_version), set()).add(m.path)
     L = [f"{len(results)} definition(s) read, {len(errors)} not read. "
          f"{len(libs_all)} distinct plug-in library version(s).", "",
-         f"{TOOL_NAME} {__version__}. Libraries are those the definition records in its GHALibraries "
-         "list; components are counted by name.", ""]
+         f"{TOOL_NAME} {__version__}. " + _md_source_line(results), ""]
     if libs_all:
         L += ["## Plug-in libraries (all files)", "", "| Library | Version | Used by |", "|---|---|---|"]
         for (name, ver), files in sorted(libs_all.items(), key=lambda kv: (kv[0][0].lower(), kv[0][1])):
@@ -382,10 +393,10 @@ def _ghz_md(m: Manifest, allow, rd) -> list[str]:
     def row(lib):
         objs = DASH if lib.object_types is None else str(lib.object_types)
         return (f"| {md_cell(lib.name or '(no name)')} | {md_cell(lib.version) or DASH} | "
-                f"{'yes' if lib.core else 'no'} | {objs} | {md_cell(lib.gh2_id)} |")
+                f"{'yes' if lib.core else 'no'} | {objs} | {md_cell(lib.gh2_guid or lib.gh2_id)} |")
     third = [lib for lib in m.libraries if not lib.core]
     core = [lib for lib in m.libraries if lib.core]
-    head = ["| Plug-in | Version | Core | Object types | GH2 id |", "|---|---|---|---|---|"]
+    head = ["| Plug-in | Version | Core | Object types | GH2 id (GUID) |", "|---|---|---|---|---|"]
     L = [f"## {sanitize(m.path)} (Grasshopper 2 .ghz, Requirements.root)", "",
          f"{len(m.libraries)} plug-in requirement(s) recorded: {len(third)} third-party, {len(core)} shipped with "
          "Grasshopper. Only the requirements entry is read; Document.root is not read, so components, scripts, "
