@@ -9,10 +9,11 @@ Open-source research and tools for computational design and architectural softwa
 | [`inspect3dm`](inspect3dm/) | Checks `.3dm` files against a rule profile (validity, units, tolerances, meshes, layers, Revit import limits); `3dm-handover` inventories a file for a Rhino-to-Revit handoff | v0.3.0 |
 | [`3dm-diff`](3dm-diff/) | Compares two `.3dm` files by object and layer ID; Markdown/JSON report; `git diff` driver | v0.1.1 |
 | [`ghx-deps`](ghx-deps/) | Lists the plug-ins, components and file paths a Grasshopper `.ghx` or `.gh` needs, and the plug-ins a Grasshopper 2 `.ghz` records; allowlist CI gate; optional Rhino 9 readiness lookup; `ghx-sliders` for saved slider values; `ghx-scripts` lists script components and the packages they ask Rhino to install | v0.3.0 |
+| [`3dm-size`](3dm-size/) | Reports where the bytes of a `.3dm` file are stored: per table, object type, largest objects and plug-in record; no Rhino and no `rhino3dm` needed | v0.1.0 |
 
 Version is the latest tagged release. Rhino 9 status: the automated test suite also passes against the `rhino3dm` 9.2.0b2 pre-release on Linux. That is the only Rhino 9 testing. Nothing has been verified in Rhino 9 or in any Rhino application, and no file saved by Rhino 9 itself has been checked. The dependency pin stays `rhino3dm>=8,<9`, so `pip` installs rhino3dm 8.x.
 
-All three are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing). They work offline; the only network use is `ghx-deps --yak`, which you have to ask for.
+All four are alpha, run headless without Rhino, are tested on synthetic files on Linux, and install from a checkout (no PyPI or Food4Rhino listing). They work offline; the only network use is `ghx-deps --yak`, which you have to ask for.
 
 ## inspect3dm
 
@@ -65,6 +66,15 @@ ghx-deps-diff previous.ghx current.ghx
 ghx-groups design.ghx         # outline named canvas groups and their members
 ghx-scripts design.gh         # script components and package references, before opening
 ghx-deps definitions/ --yak --fail-on no-rh9-build   # uses the network
+```
+
+## 3dm-size
+
+[`3dm-size`](3dm-size/) shows where the bytes of a `.3dm` file are stored: every table, the object table by type and by the largest objects, and the plug-in records in the user table (a file's embedded files are stored there). It reads the file's chunk structure only, so it needs neither Rhino nor `rhino3dm`, and it does not say why a file is large. Tested on files written by `rhino3dm` (8.35.0 and 9.2.0b2) and on hand-built files, on Linux only; no file written by Rhino itself has been tested. See its [README](3dm-size/README.md).
+
+```text
+python -m pip install ./3dm-size
+3dm-size your-model.3dm
 ```
 
 ## Additional handoff tools
