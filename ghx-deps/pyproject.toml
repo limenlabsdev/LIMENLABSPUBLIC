@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ghxdeps"
-version = "0.2.1"
+version = "0.3.0"
 description = "Headless dependency manifest for Grasshopper .ghx and .gh definitions (plug-ins, components, file paths)"
 readme = "README.md"
 requires-python = ">=3.10"
