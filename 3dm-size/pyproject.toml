@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "size3dm"
+version = "0.1.0"
+description = "Headless report of where the bytes of a Rhino .3dm file are stored (tables, objects, plug-in data)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/limenlabsdev/LIMENLABSPUBLIC"
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+3dm-size = "size3dm.cli:entry"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
