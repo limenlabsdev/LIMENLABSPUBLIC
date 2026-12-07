@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (Unreleased - pending approval)
+## 0.3.0 (2026-12-06)
 
 - Version 0.3.0. JSON `schema_version`: a `ghx-deps` report in which at least one Grasshopper 2 `.ghz` was read has `"schema_version": "1.2"`; reports with `--yak` or `--installed` and no `.ghz` keep `"1.1"`, and other reports still have no `schema_version` (as in 0.2.1). The new keys on not-read entries (`ghz.plugins_txt_entries`, `plugins_txt_entries_total`, `plugins_txt_entries_truncated`, `plugins_txt_duplicate_rows`, `plugins_txt_error`) and on file entries (`source_format`, `warnings`, `cluster_scan`, and `reader` for `.gh`) are additive and do not change `schema_version`. `ghx-scripts` JSON has its own `"schema": "ghx-scripts/1"`.
 - Tested on synthetic files on Linux, Python 3.10 to 3.14. Not run on Windows or macOS, or next to Rhino or Grasshopper.
