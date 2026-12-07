@@ -2,7 +2,7 @@
 
 Where do the bytes of a Rhino `.3dm` file go? `3dm-size` reads the file's chunk structure and prints how many bytes each table, each object type, each of the largest objects and each plug-in record takes. It is headless: no Rhino, no `rhino3dm`, no network, standard library only.
 
-This is **v0.1.0 / alpha**. It was tested on files written by `rhino3dm` (8.35.0 and 9.2.0b2) and on hand-built files, on Linux only. **No file written by Rhino itself has been tested**, and nothing has been checked against Rhino's `Audit3dmFile` numbers.
+This is **v0.1.0 / alpha**. It was tested on synthetic files only, on Linux only: files written by `rhino3dm` (8.35.0 and 9.2.0b2) and hand-built files. **No file written by Rhino itself has been tested**, and nothing has been checked against Rhino's `Audit3dmFile` numbers.
 
 It reports **where** bytes are, not **why**. It does not say what can be removed and it does not change the file.
 
@@ -128,7 +128,7 @@ Exit codes: **0** scanned; **1** scanned, but the file structure had problems (t
 ## Known limits
 
 - **Layout read from files.** The object id and layer index (first 21 bytes of the attributes chunk) and the application id inside a user-data header are not described in the public openNURBS headers; they were read from files and checked against `rhino3dm` (object ids matched in a box corpus of 8,112 files written by rhino3dm). If a chunk is not laid out as expected the id shows as unknown rather than guessed.
-- **Only rhino3dm-written files were measured.** Rhino may write chunks that are not in those files; they would show as `unknown chunk 0x...` rows, not as errors.
+- **Synthetic files only.** Only files written by rhino3dm and hand-built files were measured. Rhino may write chunks that are not in those files; they would show as `unknown chunk 0x...` rows, not as errors.
 - **Linux only.** Windows and macOS are untested.
 - **Large files.** The tool reads headers with seek and small reads and never loads the file, and a 6 GiB sparse test file with one huge record is scanned without reading it. Time grows with the number of records; files of 5 to 10 GB with hundreds of thousands of objects were not tested.
 - Archive versions newer than 90 are scanned with a note and are unverified.

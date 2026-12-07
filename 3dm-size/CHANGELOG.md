@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.1.0)
+## 0.1.0 (2026-12-06)
 
 First version.
 
@@ -11,4 +11,4 @@ First version.
 - JSON output `3dm-size/1`. Exit codes 0 (scanned), 1 (scanned with structure problems), 2 (not scanned).
 - Reads archive versions 50 and later (Rhino 5 and newer). Older archives are refused.
 - Truncated or damaged files give listed problems, not a traceback; group counts are capped.
-- Tested with Python 3.10 to 3.14 on Linux, on files written by rhino3dm 8.35.0 (archive versions 50, 60, 70, 80) and 9.2.0b2 (archive version 90) and on hand-built files. Not tested on files written by Rhino, on Windows or on macOS. CRCs are not checked.
+- Tested on synthetic files only, with Python 3.10 to 3.14 on Linux: files written by rhino3dm 8.35.0 (archive versions 50, 60, 70, 80) and 9.2.0b2 (archive version 90), and hand-built files. Not tested on files written by Rhino, on Windows or on macOS. CRCs are not checked.

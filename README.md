@@ -70,7 +70,7 @@ ghx-deps definitions/ --yak --fail-on no-rh9-build   # uses the network
 
 ## 3dm-size
 
-[`3dm-size`](3dm-size/) shows where the bytes of a `.3dm` file are stored: every table, the object table by type and by the largest objects, and the plug-in records in the user table (a file's embedded files are stored there). It reads the file's chunk structure only, so it needs neither Rhino nor `rhino3dm`, and it does not say why a file is large. Tested on files written by `rhino3dm` (8.35.0 and 9.2.0b2) and on hand-built files, on Linux only; no file written by Rhino itself has been tested. See its [README](3dm-size/README.md).
+[`3dm-size`](3dm-size/) shows where the bytes of a `.3dm` file are stored: every table, the object table by type and by the largest objects, and the plug-in records in the user table (a file's embedded files are stored there). It reads the file's chunk structure only, so it needs neither Rhino nor `rhino3dm`, and it does not say why a file is large. Tested on synthetic files only (files written by `rhino3dm` 8.35.0 and 9.2.0b2, and hand-built files), on Linux only; no file written by Rhino itself has been tested. See its [README](3dm-size/README.md).
 
 ```text
 python -m pip install ./3dm-size
