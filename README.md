@@ -81,6 +81,10 @@ python -m pip install ./3dm-size
 
 The [inspect3dm package](inspect3dm/) also installs `3dm-handover` (new in 0.3.0) to inventory a `.3dm` before a Revit handoff: units, extents, closed vs open solids and meshes, and published distance/tolerance flags. It reads the file only and does not run Rhino or Revit. The [3dm-diff package](3dm-diff/) includes `3dm-layers` for layer counts, `3dm-tags` for user text, `3dm-duplicates` for identical serialized geometry and `3dm-views` for named camera settings. The [ghx-deps package](ghx-deps/) includes `ghx-notes` for canvas annotations, `ghx-wires` for wire endpoints and `ghx-sliders` (new in 0.2.1) for saved Number Slider values. Each of those 3dm-diff and ghx-deps extras accepts one file and prints JSON, except `ghx-sliders` and `ghx-groups`, which print text unless you add `--json`. `ghx-deps-diff` compares two revisions (`.ghx` or `.gh`, or the plug-in requirements of two `.ghz`). `ghx-scripts` lists the script components of a `.ghx` or `.gh`, clusters included, and the packages their code asks Rhino to install, as text, JSON or Markdown; `--extract` writes the sources to a folder for review. `3dm-handover` understands `--version`; the `3dm-diff` extras and the other `ghx-*` commands do not — use `3dm-diff --version` or `ghx-deps --version` when you report a problem with those.
 
+## Rhino and Revit add-ins
+
+The [handover add-ins](handover-addins/) bring `3dm-handover` into Rhino 8 and Revit 2025/2026 on Windows. Export a report from the saved `.3dm` in Rhino and review its findings in Revit before import. The add-ins currently build from source.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Sydney DeVille.

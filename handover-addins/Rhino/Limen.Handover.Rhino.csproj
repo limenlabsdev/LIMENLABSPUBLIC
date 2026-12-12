@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <TargetExt>.rhp</TargetExt>
+    <RhinoSystemDir Condition="'$(RhinoSystemDir)' == ''">$(ProgramW6432)\Rhino 8\System</RhinoSystemDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RhinoCommon" HintPath="$(RhinoSystemDir)\RhinoCommon.dll" Private="false" />
+    <Compile Include="..\Shared\HandoverReport.cs" Link="HandoverReport.cs" />
+  </ItemGroup>
+  <Target Name="CheckRhinoSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(RhinoSystemDir)\RhinoCommon.dll')" Text="Set RhinoSystemDir to the folder containing RhinoCommon.dll for Rhino 8." />
+  </Target>
+</Project>

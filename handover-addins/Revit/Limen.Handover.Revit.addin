@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Command">
+    <Text>Review Rhino Handover</Text>
+    <Description>Open a 3dm-handover JSON report before importing the Rhino model.</Description>
+    <Assembly>REPLACE_WITH_FULL_PATH_TO\Limen.Handover.Revit.dll</Assembly>
+    <FullClassName>Limen.Handover.RevitAddin.ReviewHandover</FullClassName>
+    <AddInId>F9512D8B-ADCF-46A4-9918-A45A5A9C18E8</AddInId>
+    <VendorId>LMEN</VendorId>
+    <VendorDescription>LIMEN Labs</VendorDescription>
+  </AddIn>
+</RevitAddIns>
